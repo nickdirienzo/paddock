@@ -35,6 +35,7 @@ type OpenShellTask struct {
 	AgentProxy           string                `json:"agent_proxy"`
 	ID                   string                `json:"id,omitempty"`
 	Config               OpenShellConfig       `json:"config"`
+	Image                string                `json:"image,omitempty"`
 	Name                 string                `json:"name"`
 	Provider             string                `json:"provider"`
 	Repository           string                `json:"repository"`
@@ -482,7 +483,14 @@ func (s Service) provisionSandbox(ctx context.Context, t *Task) error {
 		if e != nil {
 			return e
 		}
-		t.OpenShell.Config.Image = image
+		// Keep the configured base intact so a revival rebuilds from it. The
+		// per-task image is removed once its sandbox no longer needs it.
+		t.OpenShell.Image = image
+		defer func() {
+			if t.OpenShell.ID == "" {
+				removeInvestigationImage(*t)
+			}
+		}()
 	}
 	if t.OpenShell.Provider != "" {
 		profile := filepath.Join(dir, "github.json")

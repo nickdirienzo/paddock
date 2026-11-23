@@ -64,6 +64,16 @@ func buildInvestigationImage(ctx context.Context, baseImage, bundle string, t Ta
 	return image, nil
 }
 
+// removeInvestigationImage frees the per-task checkout image. It is best
+// effort: Docker refuses while a sandbox container still uses the image, and
+// that sandbox's own deletion retries the removal.
+func removeInvestigationImage(t Task) {
+	if t.OpenShell == nil || t.OpenShell.Image == "" {
+		return
+	}
+	_, _ = dockerForInvestigation(context.Background(), "image", "rm", t.OpenShell.Image)
+}
+
 func dockerForInvestigation(ctx context.Context, args ...string) ([]byte, error) {
 	command := exec.CommandContext(ctx, "docker", args...)
 	output, err := command.CombinedOutput()

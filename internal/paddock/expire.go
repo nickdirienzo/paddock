@@ -289,6 +289,7 @@ func (s Service) expireTask(ctx context.Context, id string, apply bool, checks g
 			return fail(fmt.Errorf("sandbox deletion unconfirmed; archive retained: %w", e))
 		}
 		deleted = true
+		removeInvestigationImage(t)
 	} else {
 		if _, e = git(ctx, t.CommonDir, "-c", "core.hooksPath="+os.DevNull, "worktree", "remove", "--", t.Worktree); e != nil {
 			return fail(e)

@@ -170,6 +170,28 @@ func sandboxExpiryFixture(t *testing.T) (Service, Task, gcChecks, string) {
 	}
 	return s, task, checks, root
 }
+func TestExpireSandboxRemovesInvestigationImage(t *testing.T) {
+	s, task, checks, root := sandboxExpiryFixture(t)
+	image := "sha256:" + strings.Repeat("a", 64)
+	if err := s.Store.update(task.ID, func(v *Task) error { v.OpenShell.Image = image; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	log := filepath.Join(root, "docker-calls")
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\necho \"$*\" >> '"+log+"'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	r, err := s.expireTask(context.Background(), task.ID, true, checks)
+	if err != nil || !r.Removed {
+		t.Fatalf("%+v %v", r, err)
+	}
+	calls, _ := os.ReadFile(log)
+	if string(calls) != "image rm "+image+"\n" {
+		t.Fatalf("investigation image was not removed after sandbox deletion: %q", calls)
+	}
+}
+
 func TestExpireSandboxCheckpointBeforeDelete(t *testing.T) {
 	s, task, checks, root := sandboxExpiryFixture(t)
 	r, err := s.expireTask(context.Background(), task.ID, true, checks)
