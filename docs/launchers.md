@@ -59,6 +59,9 @@ Paddock passes that ID to the native agent on launch and resume. Model availabil
 depends on the installed agent and its account. Omitting the setting preserves
 the existing native defaults.
 
+When upgrading an existing installation, restart its shared poller with
+`paddock github stop` and `paddock github start` before dispatching pinned tasks.
+
 For separate gateways, images, providers, or policies, load a full configuration:
 
 ```sh
