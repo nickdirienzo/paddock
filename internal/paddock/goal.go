@@ -220,6 +220,9 @@ func preparePausedGoal(ctx context.Context, store *Store, task *Task, exe, objec
 	}
 	defer rpc.close()
 	params := map[string]any{"cwd": task.Worktree}
+	if model := task.Model(); model != "" {
+		params["model"] = model
+	}
 	if task.RuntimeName() == "openshell" {
 		params["sandbox"], params["approvalPolicy"] = "danger-full-access", "on-request"
 	}

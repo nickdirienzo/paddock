@@ -20,7 +20,7 @@ import (
 
 const newHelp = `Usage: paddock new [--repo name-or-path] [--agent codex|claude]
                    [--runtime openshell|host] [--base ref] [--terminal auto|rex|screen]
-                   [--identity name] [--launcher name] [--codex-tui default|scrollback|fullscreen] [--client Rex-client-id]
+                   [--identity name] [--launcher name] [--model MODEL] [--codex-tui default|scrollback|fullscreen] [--client Rex-client-id]
 
 Choose a repository, agent, and runtime, then write a multiline task description.
 Use Tab / Shift-Tab to move between fields, Enter for a new line in the
@@ -170,7 +170,7 @@ func newTaskRunArgs(draft newTaskDraft, flags map[string]string) []string {
 	if draft.Runtime != "" {
 		args = append(args, "--runtime", draft.Runtime)
 	}
-	for _, name := range []string{"base", "terminal", "identity", "launcher", "codex-tui"} {
+	for _, name := range []string{"base", "terminal", "identity", "launcher", "model", "codex-tui"} {
 		if value := flags[name]; value != "" {
 			args = append(args, "--"+name, value)
 		}
@@ -179,7 +179,7 @@ func newTaskRunArgs(draft newTaskDraft, flags map[string]string) []string {
 }
 
 func runNew(args []string, out io.Writer) error {
-	flags, pos, err := parse(args, "repo agent runtime base terminal client identity launcher codex-tui")
+	flags, pos, err := parse(args, "repo agent runtime base terminal client identity launcher model codex-tui")
 	if err != nil {
 		return err
 	}

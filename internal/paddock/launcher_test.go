@@ -3,9 +3,49 @@ package paddock
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
+
+func TestModelSelection(t *testing.T) {
+	store := openTestStore(t, t.TempDir())
+	service := Service{Store: store}
+	if err := store.SetLauncherConfig("triage", LauncherConfig{Model: "launcher-model"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ flag, want string }{{"", "launcher-model"}, {"task-model", "task-model"}} {
+		opts := RunOptions{Launcher: "triage", Model: tc.flag}
+		if err := service.resolveLauncher(&opts); err != nil {
+			t.Fatal(err)
+		}
+		for _, runtime := range []string{"host", "openshell"} {
+			for _, agent := range []string{"codex", "claude"} {
+				for _, resume := range []bool{false, true} {
+					task := taskFixture()
+					task.Launcher = &opts.launcher
+					task.Runtime = runtime
+					task.Session.Agent, task.Session.AgentPath = agent, agent
+					task.Session.Resume, task.Session.ConversationID = resume, "saved-thread"
+					if runtime == "openshell" {
+						task.OpenShell = &OpenShellTask{Config: OpenShellConfig{Binary: "/bin/echo"}}
+					}
+					args := AgentCommand(task, "/registry", "/paddock").Args
+					i := slices.Index(args, "--model")
+					if i < 0 || i+1 >= len(args) || args[i+1] != tc.want || slices.Contains(args[i+2:], "--model") {
+						t.Fatalf("%s %s resume=%v: %v", runtime, agent, resume, args)
+					}
+				}
+			}
+		}
+	}
+	for _, invalid := range []string{"--help", "two words", "model\n"} {
+		opts := RunOptions{Model: invalid}
+		if err := service.resolveLauncher(&opts); err == nil {
+			t.Fatalf("accepted invalid model %q", invalid)
+		}
+	}
+}
 
 func TestIdentityLauncherResolution(t *testing.T) {
 	store := openTestStore(t, t.TempDir())
@@ -128,6 +168,11 @@ esac`))
 	again, err := service.Run(context.Background(), request)
 	if err != nil || again.ID != task.ID || again.Launcher.Runtime != "host" {
 		t.Fatal("retry changed the pinned launch", again, err)
+	}
+	different := request
+	different.Model = "other-model"
+	if _, err := service.Run(context.Background(), different); err == nil {
+		t.Fatal("conflicting model reused an external ID")
 	}
 	if err = store.update(task.ID, func(v *Task) error { v.Launcher.Runtime = "openshell"; return nil }); err == nil {
 		t.Fatal("mutated a task's pinned launcher")

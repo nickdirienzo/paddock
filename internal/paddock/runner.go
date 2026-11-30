@@ -66,7 +66,9 @@ func AgentCommand(t Task, home, exe string, overrides ...string) *exec.Cmd {
 			args = append(args, "--sandbox", "danger-full-access", "--ask-for-approval", "on-request")
 		}
 	}
-	if t.RuntimeName() == "openshell" && t.Session.Agent == "claude" {
+	if model := t.Model(); model != "" {
+		args = append(args, "--model", model)
+	} else if t.RuntimeName() == "openshell" && t.Session.Agent == "claude" {
 		args = append(args, "--model", "opus")
 	}
 	args = append(args, codexTrustArgs(t, overrides...)...)
