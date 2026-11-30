@@ -29,7 +29,7 @@ func (s Service) sendMessage(ctx context.Context, task Task, body string) (strin
 }
 
 type RunOptions struct {
-	Prompt, Parent, Agent, Backend, Repo, Base, ID             string
+	Prompt, Parent, Agent, Model, Backend, Repo, Base, ID      string
 	SignalID, RelatedTaskID, Runtime, Role                     string
 	Identity, Launcher, Requester, RequesterSource, ExternalID string
 	IdleTTL                                                    string
@@ -106,7 +106,7 @@ func (s Service) Run(ctx context.Context, o RunOptions) (Task, error) {
 			if requestedAgent == "" {
 				requestedAgent = prior.Session.Agent
 			}
-			if (o.CodexTUI != "" && initialCodexTUIMode(prior) != o.CodexTUI) || prior.IdleTTL != o.IdleTTL || prior.Prompt != o.Prompt || (o.Identity != "" && prior.Provenance.Identity != o.Identity) || (o.Launcher != "" && prior.Provenance.Launcher != o.Launcher) || prior.Provenance.Requester != o.Requester || !maps.Equal(prior.Provenance.Context, o.Context) || prior.Session.Agent != requestedAgent ||
+			if (o.Model != "" && o.Model != prior.Model()) || (o.CodexTUI != "" && initialCodexTUIMode(prior) != o.CodexTUI) || prior.IdleTTL != o.IdleTTL || prior.Prompt != o.Prompt || (o.Identity != "" && prior.Provenance.Identity != o.Identity) || (o.Launcher != "" && prior.Provenance.Launcher != o.Launcher) || prior.Provenance.Requester != o.Requester || !maps.Equal(prior.Provenance.Context, o.Context) || prior.Session.Agent != requestedAgent ||
 				(o.Base != "" && o.Base != prior.Base) || (o.Parent != "" && o.Parent != prior.ParentID) || (o.Runtime != "" && o.Runtime != prior.RuntimeName()) || (o.Backend != "" && o.Backend != "auto" && o.Backend != prior.Session.Backend) || (o.Role != "" && o.Role != prior.Role) || (o.SignalID != "" && o.SignalID != prior.SignalID) || (o.RelatedTaskID != "" && o.RelatedTaskID != prior.RelatedTaskID) {
 				return prior, fmt.Errorf("external ID already belongs to task %s with different dispatch data", prior.ID)
 			}
@@ -167,6 +167,15 @@ func (s Service) Run(ctx context.Context, o RunOptions) (Task, error) {
 	}
 	if err = s.resolveLauncher(&o); err != nil {
 		return empty, err
+	}
+	if o.launcher.Model != "" {
+		status, err := s.Store.GitHubPollerStatus()
+		if err != nil {
+			return empty, err
+		}
+		if status.Running && status.RuntimeVersion < githubPollerVersion {
+			return empty, fmt.Errorf("the running poller cannot preserve the requested model; restart it with paddock github stop then paddock github start")
+		}
 	}
 	if _, goal, err := parseGoalPrompt(o.Prompt); err != nil {
 		return empty, err

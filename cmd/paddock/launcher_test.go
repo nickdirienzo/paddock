@@ -38,7 +38,7 @@ func TestLauncherCLIAndIdentityMapping(t *testing.T) {
 	if err := os.WriteFile(file, []byte(`{"runtime":"openshell","agent":"codex","read_only":true}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := runLauncher([]string{"configure", "audit", "--file", file, "--codex-tui", "scrollback"}, io.Discard); err != nil {
+	if err := runLauncher([]string{"configure", "audit", "--file", file, "--model", "triage-model", "--codex-tui", "scrollback"}, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if err := runLauncher([]string{"configure", "audit", "--runtime", "host"}, io.Discard); err == nil {
@@ -49,7 +49,7 @@ func TestLauncherCLIAndIdentityMapping(t *testing.T) {
 		t.Fatal(err)
 	}
 	var c paddock.LauncherConfig
-	if err := json.Unmarshal(out.Bytes(), &c); err != nil || c.Runtime != "openshell" || !c.ReadOnly || c.CodexTUI != "scrollback" {
+	if err := json.Unmarshal(out.Bytes(), &c); err != nil || c.Runtime != "openshell" || !c.ReadOnly || c.CodexTUI != "scrollback" || c.Model != "triage-model" {
 		t.Fatal(c, err)
 	}
 	if err := runLauncher([]string{"configure", "audit", "--codex-tui", "invalid"}, io.Discard); err == nil {

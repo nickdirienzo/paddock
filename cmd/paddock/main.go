@@ -22,7 +22,7 @@ const help = `Paddock — a local control plane for coding agents
   paddock new [--repo name-or-path] [--agent codex|claude]
   paddock rex setup|remove [--config path] [--key shortcut]
   paddock run [<prompt>|-] [--prompt-file path] [--images-file JSON] [--agent codex|claude] [--terminal auto|rex|screen]
-                           [--identity name] [--launcher name] [--codex-tui default|scrollback|fullscreen]
+                           [--identity name] [--launcher name] [--model MODEL] [--codex-tui default|scrollback|fullscreen]
                            [--requester id] [--requester-source service] [--external-id id] [--context-file JSON]
                            [--idle-ttl duration] [--runtime openshell|host] [--repo path] [--base ref] [--json] [--detach] [--client Rex-client-id]
   paddock delegate [<prompt>|-] [--prompt-file path] [--parent id] [run options]
@@ -173,6 +173,9 @@ func loadPrompt(command string, pos []string, promptFile string, stdin io.Reader
 func printTask(w io.Writer, t paddock.Task) {
 	fmt.Fprintf(w, "Task: %s\nStatus: %s\nAgent: %s\nRepository: %s\nBase: %s (%s)\nBranch: %s\nWorktree: %s\nTerminal: %s\nSession: %s\n", t.ID, t.Status, t.Session.Agent, t.Repo, t.Base, t.BaseCommit, t.Branch, t.Worktree, t.Session.Backend, t.Session.ID)
 	fmt.Fprintln(w, "Runtime:", t.RuntimeName())
+	if model := t.Model(); model != "" {
+		fmt.Fprintln(w, "Requested model:", model)
+	}
 	if t.Provenance.Caller != "" {
 		fmt.Fprintln(w, "Local caller:", t.Provenance.Caller)
 	}
@@ -283,7 +286,7 @@ func run(args []string, out io.Writer) error {
 	if command == "shell-setup" {
 		return runShellSetup(args[1:], out)
 	}
-	allowed := map[string]string{"run": "images-file prompt-file idle-ttl agent terminal repo base runtime identity launcher codex-tui requester requester-source external-id context-file json detach client", "delegate": "images-file prompt-file idle-ttl agent terminal repo base runtime parent identity launcher codex-tui requester requester-source external-id context-file json", "resume": "json detach client codex-tui", "revive": "json detach client", "message": "images-file external-id json", "tasks": "json", "show": "json", "output": "after limit json", "artifacts": "json", "attach": "client", "__run": "generation", "__paste": "generation resume-notice"}
+	allowed := map[string]string{"run": "images-file prompt-file idle-ttl agent model terminal repo base runtime identity launcher codex-tui requester requester-source external-id context-file json detach client", "delegate": "images-file prompt-file idle-ttl agent model terminal repo base runtime parent identity launcher codex-tui requester requester-source external-id context-file json", "resume": "json detach client codex-tui", "revive": "json detach client", "message": "images-file external-id json", "tasks": "json", "show": "json", "output": "after limit json", "artifacts": "json", "attach": "client", "__run": "generation", "__paste": "generation resume-notice"}
 	flags, ok := allowed[command]
 	if !ok {
 		return fmt.Errorf("unknown command %q; use paddock --help", command)
@@ -440,7 +443,7 @@ func run(args []string, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		t, err := service.Run(ctx, paddock.RunOptions{Images: images, Prompt: prompt, IdleTTL: o["idle-ttl"], Parent: parent, Agent: o["agent"], Backend: o["terminal"], Repo: o["repo"], Base: o["base"], Runtime: o["runtime"], Identity: o["identity"], Launcher: o["launcher"], CodexTUI: o["codex-tui"], Requester: o["requester"], RequesterSource: o["requester-source"], ExternalID: o["external-id"], Context: contextFields})
+		t, err := service.Run(ctx, paddock.RunOptions{Images: images, Prompt: prompt, IdleTTL: o["idle-ttl"], Parent: parent, Agent: o["agent"], Model: o["model"], Backend: o["terminal"], Repo: o["repo"], Base: o["base"], Runtime: o["runtime"], Identity: o["identity"], Launcher: o["launcher"], CodexTUI: o["codex-tui"], Requester: o["requester"], RequesterSource: o["requester-source"], ExternalID: o["external-id"], Context: contextFields})
 		if err != nil {
 			return err
 		}

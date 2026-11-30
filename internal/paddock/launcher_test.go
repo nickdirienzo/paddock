@@ -3,9 +3,69 @@ package paddock
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
+
+func TestModelSelection(t *testing.T) {
+	store := openTestStore(t, t.TempDir())
+	service := Service{Store: store}
+	if err := store.SetLauncherConfig("triage", LauncherConfig{Model: "launcher-model"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ flag, want string }{{"", "launcher-model"}, {"resume", "resume"}} {
+		opts := RunOptions{Launcher: "triage", Model: tc.flag}
+		if err := service.resolveLauncher(&opts); err != nil {
+			t.Fatal(err)
+		}
+		for _, runtime := range []string{"host", "openshell"} {
+			for _, agent := range []string{"codex", "claude"} {
+				for _, resume := range []bool{false, true} {
+					task := taskFixture()
+					task.Launcher = &opts.launcher
+					task.Runtime = runtime
+					task.Session.Agent, task.Session.AgentPath = agent, agent
+					task.Session.Resume, task.Session.ConversationID = resume, "saved-thread"
+					if runtime == "openshell" {
+						task.OpenShell = &OpenShellTask{Config: OpenShellConfig{Binary: "/bin/echo"}}
+					}
+					args := AgentCommand(task, "/registry", "/paddock").Args
+					if !slices.Contains(args, "--model="+tc.want) || slices.Contains(args, "--model") || slices.Contains(args, "resume") != (agent == "codex" && resume) {
+						t.Fatalf("%s %s resume=%v: %v", runtime, agent, resume, args)
+					}
+				}
+			}
+		}
+	}
+	for _, invalid := range []string{"--help", "two words", "model\n"} {
+		opts := RunOptions{Model: invalid}
+		if err := service.resolveLauncher(&opts); err == nil {
+			t.Fatalf("accepted invalid model %q", invalid)
+		}
+	}
+}
+
+func TestPinnedModelRejectsOldPollerBeforeDispatch(t *testing.T) {
+	store := openTestStore(t, t.TempDir())
+	lock, ok, err := store.pollerLock("", false)
+	if err != nil || !ok {
+		t.Fatalf("poller fixture lock: %v", err)
+	}
+	defer releasePollerLock(lock)
+	if err := writeJSONAtomic(store.pollerFile(".json"), GitHubPollerStatus{RuntimeVersion: 15}); err != nil {
+		t.Fatal(err)
+	}
+	opts := RunOptions{Repo: repoFixture(t), Model: "astra", Prompt: "triage", ExternalID: "daily"}
+	_, err = (Service{Store: store}).Run(context.Background(), opts)
+	if err == nil || !strings.Contains(err.Error(), "cannot preserve the requested model") {
+		t.Fatalf("expected upgrade instructions, got %v", err)
+	}
+	tasks, err := store.List("")
+	if err != nil || len(tasks) != 0 {
+		t.Fatalf("dispatch consumed the external ID: %v %v", tasks, err)
+	}
+}
 
 func TestIdentityLauncherResolution(t *testing.T) {
 	store := openTestStore(t, t.TempDir())
@@ -128,6 +188,11 @@ esac`))
 	again, err := service.Run(context.Background(), request)
 	if err != nil || again.ID != task.ID || again.Launcher.Runtime != "host" {
 		t.Fatal("retry changed the pinned launch", again, err)
+	}
+	different := request
+	different.Model = "other-model"
+	if _, err := service.Run(context.Background(), different); err == nil {
+		t.Fatal("conflicting model reused an external ID")
 	}
 	if err = store.update(task.ID, func(v *Task) error { v.Launcher.Runtime = "openshell"; return nil }); err == nil {
 		t.Fatal("mutated a task's pinned launcher")

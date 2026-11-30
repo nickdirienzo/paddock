@@ -46,13 +46,29 @@ They do not inject an identity's GitHub App credentials or claim that App as the
 agent's GitHub actor. OpenShell App-backed tasks retain their scoped credentials.
 Idle TTL currently requires OpenShell.
 
+Set a native model for a recurring job with a named launcher:
+
+```sh
+paddock launcher configure triage --runtime openshell --agent codex --model gpt-6-astra
+paddock run --launcher triage --repo mirage "Run vulnerability triage."
+```
+
+Use `--model MODEL` on an individual run or delegation to override its launcher.
+`paddock show TASK_ID --json` records the requested ID in `launcher.model`.
+Paddock passes that ID to the native agent on launch and resume. Model availability
+depends on the installed agent and its account. Omitting the setting preserves
+the existing native defaults.
+
+When upgrading an existing installation, restart its shared poller with
+`paddock github stop` and `paddock github start` before dispatching pinned tasks.
+
 For separate gateways, images, providers, or policies, load a full configuration:
 
 ```sh
 paddock launcher configure service --file /path/to/launcher.json
 ```
 
-The file accepts `runtime`, `agent`, `terminal`, `read_only`, and an optional
+The file accepts `runtime`, `agent`, `model`, `terminal`, `read_only`, and an optional
 `openshell` object containing the same fields as `paddock runtime show`. Without
 that object, the launcher uses the shared OpenShell runtime configuration. Runtime
 setup failures are errors; OpenShell launches never silently fall back to host.

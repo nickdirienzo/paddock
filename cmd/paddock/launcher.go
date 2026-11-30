@@ -13,7 +13,7 @@ import (
 const launcherHelp = `Launcher configurations:
   paddock launcher list [--json]
   paddock launcher show NAME [--json]
-  paddock launcher configure NAME [--runtime host|openshell] [--agent codex|claude]
+  paddock launcher configure NAME [--runtime host|openshell] [--agent codex|claude] [--model MODEL]
     [--terminal auto|rex|screen] [--codex-tui default|scrollback|fullscreen]
     [--read-only true|false] [--file config.json]
 
@@ -28,7 +28,7 @@ func runLauncher(args []string, out io.Writer) error {
 		_, err := fmt.Fprint(out, launcherHelp)
 		return err
 	}
-	allowed, ok := map[string]string{"list": "json", "show": "json", "configure": "runtime agent terminal codex-tui read-only file"}[args[0]]
+	allowed, ok := map[string]string{"list": "json", "show": "json", "configure": "runtime agent model terminal codex-tui read-only file"}[args[0]]
 	if !ok {
 		return fmt.Errorf("unknown launcher command; use paddock launcher --help")
 	}
@@ -79,7 +79,7 @@ func runLauncher(args []string, out io.Writer) error {
 			return fmt.Errorf("launcher config: %w", err)
 		}
 	}
-	for key, target := range map[string]*string{"runtime": &c.Runtime, "agent": &c.Agent, "terminal": &c.Terminal, "codex-tui": &c.CodexTUI} {
+	for key, target := range map[string]*string{"runtime": &c.Runtime, "agent": &c.Agent, "model": &c.Model, "terminal": &c.Terminal, "codex-tui": &c.CodexTUI} {
 		if v, ok := flags[key]; ok {
 			*target = v
 		}

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"unicode"
 )
 
 // LauncherConfig describes execution independently of the caller's identity.
@@ -14,12 +16,16 @@ type LauncherConfig struct {
 	Runtime   string           `json:"runtime,omitempty"`
 	Agent     string           `json:"agent,omitempty"`
 	Terminal  string           `json:"terminal,omitempty"`
+	Model     string           `json:"model,omitempty"`
 	CodexTUI  string           `json:"codex_tui,omitempty"`
 	ReadOnly  bool             `json:"read_only,omitempty"`
 	OpenShell *OpenShellConfig `json:"openshell,omitempty"`
 }
 
 func (c LauncherConfig) validate() error {
+	if strings.HasPrefix(c.Model, "-") || strings.IndexFunc(c.Model, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
+		return fmt.Errorf("invalid model identifier %q", c.Model)
+	}
 	if err := validateCodexTUI(c.CodexTUI); err != nil {
 		return err
 	}
@@ -144,6 +150,9 @@ func (s Service) resolveLauncher(o *RunOptions) error {
 	if o.CodexTUI == "" {
 		o.CodexTUI = c.CodexTUI
 	}
+	if o.Model != "" {
+		c.Model = o.Model
+	}
 	c.CodexTUI = o.CodexTUI
 	c.Runtime, c.Agent, c.Terminal = o.Runtime, o.Agent, o.Backend
 	if err = c.validate(); err != nil {
@@ -151,6 +160,14 @@ func (s Service) resolveLauncher(o *RunOptions) error {
 	}
 	o.Launcher, o.provenance.Launcher, o.launcher = name, name, c
 	return nil
+}
+
+// Model is the native model requested at dispatch. Older tasks use the agent default.
+func (t Task) Model() string {
+	if t.Launcher == nil {
+		return ""
+	}
+	return t.Launcher.Model
 }
 
 func (t Task) ReadOnly() bool {

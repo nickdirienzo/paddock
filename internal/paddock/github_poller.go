@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const githubPollerVersion = 15 // v15 preserves image inputs when updating task records.
+const githubPollerVersion = 16 // v16 preserves the requested model when updating task records.
 
 // GitHubPollerStatus describes the shared process, not an individual task.
 // Running is checked against its OS lock; a stale PID never implies liveness.
