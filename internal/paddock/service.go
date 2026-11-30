@@ -168,6 +168,15 @@ func (s Service) Run(ctx context.Context, o RunOptions) (Task, error) {
 	if err = s.resolveLauncher(&o); err != nil {
 		return empty, err
 	}
+	if o.launcher.Model != "" {
+		status, err := s.Store.GitHubPollerStatus()
+		if err != nil {
+			return empty, err
+		}
+		if status.Running && status.RuntimeVersion < githubPollerVersion {
+			return empty, fmt.Errorf("the running poller cannot preserve the requested model; restart it with paddock github stop then paddock github start")
+		}
+	}
 	if _, goal, err := parseGoalPrompt(o.Prompt); err != nil {
 		return empty, err
 	} else if goal && o.Agent != "codex" {

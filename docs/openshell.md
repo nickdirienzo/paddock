@@ -79,8 +79,8 @@ there is no fallback to personal host credentials. Inspect renewal with
 `openshell provider refresh status paddock-claude`.
 
 Claude's native interactive launch/resume and inbox delivery are supported in
-OpenShell. Paddock starts and resumes Claude with `--model opus`, overriding a
-saved Sonnet selection for these tasks. The image completes display/login
+OpenShell. Paddock starts and resumes Claude with the task's requested model.
+When the task omits a model, Paddock uses Opus. The image completes display/login
 onboarding because authentication comes from the provider. Claude keeps native
 tool approvals. For repositories
 explicitly trusted with `paddock repo trust`, Paddock records workspace trust in

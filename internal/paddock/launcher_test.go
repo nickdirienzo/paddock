@@ -14,7 +14,7 @@ func TestModelSelection(t *testing.T) {
 	if err := store.SetLauncherConfig("triage", LauncherConfig{Model: "launcher-model"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct{ flag, want string }{{"", "launcher-model"}, {"task-model", "task-model"}} {
+	for _, tc := range []struct{ flag, want string }{{"", "launcher-model"}, {"resume", "resume"}} {
 		opts := RunOptions{Launcher: "triage", Model: tc.flag}
 		if err := service.resolveLauncher(&opts); err != nil {
 			t.Fatal(err)
@@ -31,8 +31,7 @@ func TestModelSelection(t *testing.T) {
 						task.OpenShell = &OpenShellTask{Config: OpenShellConfig{Binary: "/bin/echo"}}
 					}
 					args := AgentCommand(task, "/registry", "/paddock").Args
-					i := slices.Index(args, "--model")
-					if i < 0 || i+1 >= len(args) || args[i+1] != tc.want || slices.Contains(args[i+2:], "--model") {
+					if !slices.Contains(args, "--model="+tc.want) || slices.Contains(args, "--model") || slices.Contains(args, "resume") != (agent == "codex" && resume) {
 						t.Fatalf("%s %s resume=%v: %v", runtime, agent, resume, args)
 					}
 				}
@@ -44,6 +43,27 @@ func TestModelSelection(t *testing.T) {
 		if err := service.resolveLauncher(&opts); err == nil {
 			t.Fatalf("accepted invalid model %q", invalid)
 		}
+	}
+}
+
+func TestPinnedModelRejectsOldPollerBeforeDispatch(t *testing.T) {
+	store := openTestStore(t, t.TempDir())
+	lock, ok, err := store.pollerLock("", false)
+	if err != nil || !ok {
+		t.Fatalf("poller fixture lock: %v", err)
+	}
+	defer releasePollerLock(lock)
+	if err := writeJSONAtomic(store.pollerFile(".json"), GitHubPollerStatus{RuntimeVersion: 15}); err != nil {
+		t.Fatal(err)
+	}
+	opts := RunOptions{Repo: repoFixture(t), Model: "astra", Prompt: "triage", ExternalID: "daily"}
+	_, err = (Service{Store: store}).Run(context.Background(), opts)
+	if err == nil || !strings.Contains(err.Error(), "cannot preserve the requested model") {
+		t.Fatalf("expected upgrade instructions, got %v", err)
+	}
+	tasks, err := store.List("")
+	if err != nil || len(tasks) != 0 {
+		t.Fatalf("dispatch consumed the external ID: %v %v", tasks, err)
 	}
 }
 

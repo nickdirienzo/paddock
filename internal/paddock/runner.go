@@ -67,7 +67,7 @@ func AgentCommand(t Task, home, exe string, overrides ...string) *exec.Cmd {
 		}
 	}
 	if model := t.Model(); model != "" {
-		args = append(args, "--model", model)
+		args = append(args, "--model="+model)
 	} else if t.RuntimeName() == "openshell" && t.Session.Agent == "claude" {
 		args = append(args, "--model", "opus")
 	}
