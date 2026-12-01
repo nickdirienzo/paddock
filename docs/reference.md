@@ -141,13 +141,30 @@ configuration and file permissions. It refuses malformed markers and symlinked
 configuration files.
 
 ```sh
-paddock rex setup --key 'ctrl+alt+n'
+paddock rex setup --key 'ctrl+alt+n' --requests-key 'ctrl+alt+o'
 paddock rex remove
 rex config reload
 ```
 
-The default shortcut is `alt+cmd+n`; choose an unused shortcut with `--key` if
-needed. Setup and removal accept `--config path`; otherwise they honor
+**OpenShell Requests** opens a tiled pane to the right of the working shell. The shell keeps focus. Invoking the action again focuses the existing requests pane in this tab. The default
+shortcut is **Option-Command-O**. It also runs standalone with `paddock access inbox`.
+The queue refreshes every ten seconds while open. Click a row or press Enter to
+inspect the request with OpenShell. Scroll to see the full rule. Click **Approve**
+or press **A** to approve the displayed revision. Backends that support pending-only
+rejection also enable **Reject** (**R**) and require a reason. Escape returns to
+the queue and **Q** closes the pane. Press **R** in the queue for an immediate
+OpenShell refresh.
+
+Requests with an available decision at the last inspection appear first, newest first within each group. Opening a request verifies which actions are available now. Press **I** to ignore the selected
+revision. Use **S** for requests from stopped, failed, and interrupted tasks,
+**T** for the selected task, or **B** for the whole current backlog. Bulk actions
+show a count and wait for **Enter**. **Tab** switches to ignored requests, where
+the same keys restore them. These preferences are local to the Paddock registry.
+OpenShell still sees the proposals as pending. New proposals and changed revisions
+appear in the inbox.
+
+The task launcher defaults to `alt+cmd+n`. Use `--key` for the launcher shortcut
+and `--requests-key` for the requests pane. Setup and removal accept `--config path`; otherwise they honor
 `REX_CONFIG`, then `$XDG_CONFIG_HOME/rex/init.lua`, then `~/.config/rex/init.lua`.
 Reload Rex using the same configuration after making a change.
 
@@ -271,7 +288,7 @@ PADDOCK_LIVE_MISE=1 mise exec -- go test ./internal/paddock -run TestLiveMiseTru
 | Command | Behavior |
 | --- | --- |
 | `paddock new` | Open an interactive task form and display the created Rex session. |
-| `paddock rex setup\|remove` | Install or remove the floating task launcher and shortcut in Rex's configuration. |
+| `paddock rex setup\|remove` | Install or remove the task launcher, access requests pane, and their shortcuts in Rex's configuration. |
 | `paddock run <prompt\|->` | Persist a task with its identity and resolved launcher, create its worktree, launch the agent, and return its ID; `-` reads a multiline prompt from stdin. |
 | `paddock tasks` | List all repositories' tasks with recorded process status and current terminal observations. |
 | `paddock show <id>` | Show provenance, prompt, task and native turn state, pending access requests, terminal, and exit status. |

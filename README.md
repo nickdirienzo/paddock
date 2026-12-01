@@ -132,6 +132,14 @@ its session. Use Tab and Shift-Tab to move between fields, Enter to add prompt
 lines, and Escape or Ctrl-C to cancel. See the [launcher reference](docs/reference.md#interactive-task-launcher)
 for changing the shortcut or removing the integration.
 
+Press **Option-Command-O**, or choose **OpenShell Requests**, to split the active Rex tab.
+Your shell or `paddock tp` stays on the left and requests across this host’s tasks
+appear on the right. Click a
+request to read its rationale and full rule, then approve it in place. Reject is
+available when the backend supports pending-only rejection. Press **I** to ignore
+one request, **S** to ignore requests from inactive tasks, or **B** for the current
+backlog. **Tab** shows ignored requests and lets you restore them.
+
 Start a task from any Git repository, or give `--repo` a path. Choose
 `--agent codex` or `--agent claude`. Longer prompts can come from a file:
 

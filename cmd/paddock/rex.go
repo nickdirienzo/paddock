@@ -15,12 +15,13 @@ var rexLauncher string
 const rexConfigBegin = "-- BEGIN paddock task launcher\n"
 const rexConfigEnd = "-- END paddock task launcher\n"
 const rexDefaultKey = "alt+cmd+n"
+const rexRequestsKey = "alt+cmd+o"
 
-const rexHelp = `Usage: paddock rex setup [--config path] [--key shortcut]
+const rexHelp = `Usage: paddock rex setup [--config path] [--key shortcut] [--requests-key shortcut]
        paddock rex remove [--config path]
 
-Install a New Paddock Task command-palette action and keyboard shortcut.
-Default shortcut: Option-Command-N. The form opens in a floating Rex pane.
+Install New Paddock Task (Option-Command-N) and OpenShell Requests
+(Option-Command-O) in the Rex command palette.
 Setup updates only the marked Paddock section of init.lua; remove deletes it.
 Configuration: --config, then REX_CONFIG, then $XDG_CONFIG_HOME/rex/init.lua
 or ~/.config/rex/init.lua. Run rex config reload after setup or removal.
@@ -57,14 +58,14 @@ func luaString(value string) string {
 // The Rex server can have a minimal GUI PATH. Capture the setup shell's tool
 // locations and explicit non-secret overrides, then execute without another
 // shell startup replacing them. Never copy the whole shell environment.
-func rexLauncherCommand(executable string) []string {
+func rexLauncherCommand(executable string, args ...string) []string {
 	command := []string{"/usr/bin/env", "PATH=" + filepath.Dir(executable) + string(os.PathListSeparator) + os.Getenv("PATH")}
 	for _, key := range []string{"PADDOCK_HOME", "PADDOCK_CODEX_BIN", "PADDOCK_CLAUDE_BIN", "PADDOCK_REX_BIN", "PADDOCK_SCREEN_BIN", "PADDOCK_MISE_BIN", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "MISE_STATE_DIR", "MISE_CONFIG_DIR", "XDG_STATE_HOME"} {
 		if value := os.Getenv(key); value != "" {
 			command = append(command, key+"="+value)
 		}
 	}
-	return append(command, executable, "new", "--terminal", "rex")
+	return append(append(command, executable), args...)
 }
 
 func luaStrings(values []string) string {
@@ -75,7 +76,7 @@ func luaStrings(values []string) string {
 	return "{ " + strings.Join(quoted, ", ") + " }"
 }
 
-func configureRexLauncher(path, executable, shortcut string, remove bool) error {
+func configureRexLauncher(path, executable, shortcut, requestsKey string, remove bool) error {
 	mode := os.FileMode(0644)
 	if info, err := os.Lstat(path); err == nil {
 		if !info.Mode().IsRegular() {
@@ -102,7 +103,8 @@ func configureRexLauncher(path, executable, shortcut string, remove bool) error 
 	block := ""
 	if !remove {
 		block = rexConfigBegin + strings.NewReplacer(
-			"@LAUNCHER_COMMAND@", luaStrings(rexLauncherCommand(executable)), "@SHORTCUT@", luaString(shortcut),
+			"@LAUNCHER_COMMAND@", luaStrings(rexLauncherCommand(executable, "new", "--terminal", "rex")), "@SHORTCUT@", luaString(shortcut),
+			"@REQUESTS_COMMAND@", luaStrings(rexLauncherCommand(executable, "access", "inbox")), "@REQUESTS_KEY@", luaString(requestsKey),
 		).Replace(rexLauncher) + rexConfigEnd
 	}
 	if begin >= 0 {
@@ -141,7 +143,7 @@ func configureRexLauncher(path, executable, shortcut string, remove bool) error 
 }
 
 func runRex(args []string, out io.Writer) error {
-	flags, pos, err := parse(args, "config key")
+	flags, pos, err := parse(args, "config key requests-key")
 	if err != nil {
 		return err
 	}
@@ -153,8 +155,8 @@ func runRex(args []string, out io.Writer) error {
 		return fmt.Errorf("use paddock rex setup or remove; see paddock rex --help")
 	}
 	remove := pos[0] == "remove"
-	if remove && flags["key"] != "" {
-		return fmt.Errorf("--key is only supported by rex setup")
+	if remove && (flags["key"] != "" || flags["requests-key"] != "") {
+		return fmt.Errorf("shortcut options are only supported by rex setup")
 	}
 	path, err := rexConfigPath(flags["config"])
 	if err != nil {
@@ -164,6 +166,13 @@ func runRex(args []string, out io.Writer) error {
 	if shortcut == "" {
 		shortcut = rexDefaultKey
 	}
+	requestsKey := flags["requests-key"]
+	if requestsKey == "" {
+		requestsKey = rexRequestsKey
+	}
+	if strings.EqualFold(shortcut, requestsKey) && !remove {
+		return fmt.Errorf("choose different shortcuts for New Paddock Task and OpenShell Requests")
+	}
 	executable, err := os.Executable()
 	if err != nil {
 		return err
@@ -172,13 +181,13 @@ func runRex(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err = configureRexLauncher(path, executable, shortcut, remove); err != nil {
+	if err = configureRexLauncher(path, executable, shortcut, requestsKey, remove); err != nil {
 		return err
 	}
 	if remove {
 		fmt.Fprintln(out, "Removed Paddock launcher from", path)
 	} else {
-		fmt.Fprintf(out, "Installed New Paddock Task in %s\nShortcut: %s\n", path, shortcut)
+		fmt.Fprintf(out, "Installed in %s\nNew Paddock Task: %s\nOpenShell Requests: %s\n", path, shortcut, requestsKey)
 	}
 	fmt.Fprintln(out, "Run rex config reload to apply the change.")
 	return nil

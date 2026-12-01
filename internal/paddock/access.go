@@ -15,6 +15,9 @@ import (
 // AccessRequest is the legacy operator projection. Structured proposals,
 // decisions and notification metadata are stored only in access-v1 ledgers.
 type AccessRequest struct {
+	InboxReviewable          bool     `json:"-"` // Last observed capability; decisions still require a fresh review.
+	InboxOperation           string   `json:"-"`
+	ReviewRevision           string   `json:"-"` // Exact modern revision for local inbox preferences.
 	ID                       string   `json:"id"`
 	TaskID                   string   `json:"task_id"`
 	Sandbox                  string   `json:"sandbox"`

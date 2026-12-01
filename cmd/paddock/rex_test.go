@@ -24,7 +24,7 @@ func TestRexLauncherFindsToolsWithMinimalServerEnvironment(t *testing.T) {
 	t.Setenv("PATH", tools+string(os.PathListSeparator)+"/usr/bin:/bin")
 	t.Setenv("PADDOCK_CODEX_BIN", filepath.Join(tools, "codex"))
 	t.Setenv("GITHUB_TOKEN", "must-not-be-saved")
-	command := rexLauncherCommand(executable)
+	command := rexLauncherCommand(executable, "new", "--terminal", "rex")
 	for _, arg := range command {
 		if strings.Contains(arg, "GITHUB_TOKEN") || strings.Contains(arg, "must-not-be-saved") {
 			t.Fatal("saved unrelated shell credentials")
@@ -55,7 +55,7 @@ func TestRexSetupPreservesConfiguration(t *testing.T) {
 	}
 	setup := func(exe, shortcut string) {
 		t.Helper()
-		if err := configureRexLauncher(path, exe, shortcut, false); err != nil {
+		if err := configureRexLauncher(path, exe, shortcut, rexRequestsKey, false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -79,7 +79,7 @@ func TestRexSetupPreservesConfiguration(t *testing.T) {
 	if err != nil || info.Mode().Perm() != 0600 {
 		t.Fatal("setup changed config permissions", info, err)
 	}
-	if err := configureRexLauncher(path, "", "", true); err != nil {
+	if err := configureRexLauncher(path, "", "", "", true); err != nil {
 		t.Fatal(err)
 	}
 	if read() != prefix+suffix {
@@ -93,7 +93,7 @@ func TestRexSetupRejectsMalformedMarkersAndSymlinks(t *testing.T) {
 		if err := os.WriteFile(path, []byte(body), 0644); err != nil {
 			t.Fatal(err)
 		}
-		if err := configureRexLauncher(path, "/bin/paddock", rexDefaultKey, false); err == nil {
+		if err := configureRexLauncher(path, "/bin/paddock", rexDefaultKey, rexRequestsKey, false); err == nil {
 			t.Fatal("accepted malformed config", body)
 		}
 		got, err := os.ReadFile(path)
@@ -109,7 +109,7 @@ func TestRexSetupRejectsMalformedMarkersAndSymlinks(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	if err := configureRexLauncher(link, "/bin/paddock", rexDefaultKey, false); err == nil {
+	if err := configureRexLauncher(link, "/bin/paddock", rexDefaultKey, rexRequestsKey, false); err == nil {
 		t.Fatal("replaced symlink")
 	}
 }

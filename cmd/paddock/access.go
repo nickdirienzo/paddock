@@ -12,7 +12,8 @@ import (
 	"github.com/nickdirienzo/paddock/internal/paddock"
 )
 
-const accessHelp = `paddock access pending [task] [--json]
+const accessHelp = `paddock access inbox
+paddock access pending [task] [--json]
 paddock access show REQUEST [--json]
 paddock access approve REQUEST [--json]
 paddock access reject REQUEST --reason TEXT [--json]
@@ -74,7 +75,7 @@ func runAccess(args []string, out io.Writer) error {
 	if command == "list" || command == "decide" || command == "reconcile" || (command == "show" && hasAccessTaskFlag(args[1:])) {
 		return runAccessV1(args, out)
 	}
-	allowed := map[string]string{"pending": "json", "show": "json", "approve": "json", "reject": "reason json"}
+	allowed := map[string]string{"inbox": "", "pending": "json", "show": "json", "approve": "json", "reject": "reason json"}
 	flags, ok := allowed[command]
 	if !ok {
 		return fmt.Errorf("unknown access command %q; use paddock access --help", command)
@@ -87,14 +88,19 @@ func runAccess(args []string, out io.Writer) error {
 		fmt.Fprint(out, accessHelp)
 		return nil
 	}
-	expected := 1
-	if command == "pending" {
-		expected = -1
+	switch command {
+	case "inbox":
+		if len(pos) != 0 {
+			return fmt.Errorf("access inbox accepts no arguments")
+		}
+	case "pending":
 		if len(pos) > 1 {
 			return fmt.Errorf("access pending accepts at most one task ID")
 		}
-	} else if len(pos) != expected {
-		return fmt.Errorf("access %s expects one request ID", command)
+	default:
+		if len(pos) != 1 {
+			return fmt.Errorf("access %s expects one request ID", command)
+		}
 	}
 	if command == "reject" && opts["reason"] == "" {
 		return fmt.Errorf("access reject requires --reason TEXT")
@@ -118,6 +124,9 @@ func runAccess(args []string, out io.Writer) error {
 	}
 	service := paddock.Service{Store: store, Executable: exe}
 	ctx := context.Background()
+	if command == "inbox" {
+		return runAccessInbox(service, out)
+	}
 
 	if command == "pending" {
 		taskID := ""

@@ -20,7 +20,7 @@ const help = `Paddock — a local control plane for coding agents
   paddock tp [--agent codex|claude] [--terminal auto|rex|screen] [--json] [--detach]
   paddock launcher list|show|configure
   paddock new [--repo name-or-path] [--agent codex|claude]
-  paddock rex setup|remove [--config path] [--key shortcut]
+  paddock rex setup|remove [--config path] [--key shortcut] [--requests-key shortcut]
   paddock run [<prompt>|-] [--prompt-file path] [--images-file JSON] [--agent codex|claude] [--terminal auto|rex|screen]
                            [--identity name] [--launcher name] [--model MODEL] [--codex-tui default|scrollback|fullscreen]
                            [--requester id] [--requester-source service] [--external-id id] [--context-file JSON]
@@ -34,7 +34,7 @@ const help = `Paddock — a local control plane for coding agents
   paddock attach [<id>] [--client Rex-client-id]
   paddock shell-setup <id>
   paddock resume <id> [--codex-tui default|scrollback|fullscreen] [--json] [--detach] [--client Rex-client-id]
-  paddock access pending|show|approve|reject
+  paddock access inbox|pending|show|approve|reject
   paddock identity create|configure|list|show|disable|enable|verify
   paddock runtime show|configure|check|default
   paddock revive TASK_ID [--json] [--detach]

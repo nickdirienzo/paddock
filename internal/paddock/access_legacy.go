@@ -101,6 +101,8 @@ func (s *Store) initializeAccessMetadata(state *accessTaskState) error {
 }
 
 func legacyAccessView(state accessTaskState, r *accessStoredRequest, old AccessRequest) AccessRequest {
+	old.ReviewRevision = r.View.Revision
+	old.InboxReviewable = r.View.Status == "pending" && r.Winner == "" && r.View.Snapshot != nil && len(r.View.SupportedDecisions) > 0
 	old.ID, old.TaskID, old.Sandbox, old.Status = r.View.ID, r.View.TaskID, r.View.Target.SandboxName, r.View.Status
 	if r.CreatedAt != "" {
 		old.CreatedAt = r.CreatedAt
@@ -121,6 +123,14 @@ func legacyAccessView(state accessTaskState, r *accessStoredRequest, old AccessR
 		old.Confidence, old.Hits = "", ""
 		var rule struct {
 			Endpoints []struct {
+				Protocol string `json:"protocol"`
+				Access   string `json:"access"`
+				Rules    []struct {
+					Allow struct {
+						Method string `json:"method"`
+						Path   string `json:"path"`
+					} `json:"allow"`
+				} `json:"rules"`
 				Host  string   `json:"host"`
 				Port  uint32   `json:"port"`
 				Ports []uint32 `json:"ports"`
@@ -149,6 +159,15 @@ func legacyAccessView(state accessTaskState, r *accessStoredRequest, old AccessR
 				binaries = append(binaries, binary.Path)
 			}
 			old.Endpoints = strings.Join(endpoints, ", ")
+			if old.InboxReviewable && len(rule.Endpoints) == 1 && len(endpoints) == 1 {
+				ep := rule.Endpoints[0]
+				if ep.Protocol == "rest" && (ep.Access == "" || ep.Access == "NETWORK_ACCESS_PRESET_UNSPECIFIED") && len(ep.Rules) == 1 {
+					allow := ep.Rules[0].Allow
+					if allow.Method != "" && strings.HasPrefix(allow.Path, "/") {
+						old.InboxOperation = allow.Method + " " + old.Endpoints + allow.Path
+					}
+				}
+			}
 			old.Binaries = strings.Join(binaries, ", ")
 			old.Binary = old.Binaries
 		}
