@@ -151,7 +151,7 @@ func TestHostClaudeLaunchInbox(t *testing.T) {
 	task := taskFixture()
 	task.Session.Agent = "claude"
 	task.Session.ConversationID = newConversationID()
-	task.Session.AgentPath = script(t, "echo '"+claudeInboxVersion+"'")
+	task.Session.AgentPath = script(t, "echo '2.1.332 (Claude Code)'")
 	for _, resume := range []bool{false, true} {
 		task.Session.Resume = resume
 		command := AgentCommand(task, "/state", "/paddock")
@@ -242,6 +242,42 @@ func TestHostClaudeUncertainReviewIsNotRetried(t *testing.T) {
 	for _, comment := range append(members, summary) {
 		if state.Events[githubEventID(watch, comment)].Status != "uncertain" {
 			t.Fatal("review member lost uncertainty", comment.ID)
+		}
+	}
+}
+
+func TestHostClaudeUnknownVersionStartsAndResumesInteractively(t *testing.T) {
+	exe := buildCLI(t)
+	store := openTestStore(t, t.TempDir())
+	task := taskFixture()
+	task.Worktree = t.TempDir()
+	task.Session.Agent = "claude"
+	task.Session.AgentHome = t.TempDir()
+	task.Session.ConversationID = newConversationID()
+	task.Session.AgentPath = script(t, `if [ "$1" = --version ]; then echo 'future version'; exit 0; fi
+printf '%s\n' "$@" > args
+test ! -e "$PADDOCK_HOME/tasks/$PADDOCK_TASK_ID.claude-inbox"`)
+	if err := store.Insert(task); err != nil {
+		t.Fatal(err)
+	}
+	for generation, flag := range []string{"--session-id", "--resume"} {
+		if err := store.update(task.ID, func(current *Task) error {
+			current.Status = "starting"
+			current.Session.Generation = generation
+			current.Session.Resume = generation > 0
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		command := exec.Command(exe, "__run", task.ID, "--generation", strconv.Itoa(generation))
+		command.Env = append(os.Environ(), "PADDOCK_HOME="+store.Home)
+		out, err := command.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "interactive input only") {
+			t.Fatalf("expected interactive launch with delivery warning: %v, %s", err, out)
+		}
+		args, err := os.ReadFile(filepath.Join(task.Worktree, "args"))
+		if err != nil || !strings.HasPrefix(string(args), flag+"\n"+task.Session.ConversationID+"\n") || strings.Contains(string(args), "--messaging-socket-path") {
+			t.Fatalf("unexpected interactive launch arguments: %v, %s", err, args)
 		}
 	}
 }

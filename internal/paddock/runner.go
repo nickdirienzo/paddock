@@ -227,11 +227,10 @@ func RunAgentGeneration(store *Store, id, exe string, generation int) int {
 		var cleanup func()
 		inbox, cleanup, err = prepareHostClaudeInbox(t, c)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "Could not prepare Claude inbox:", err)
-			_ = store.Finish(t.ID, 1, err.Error())
-			return 1
+			fmt.Fprintf(os.Stderr, "Starting Claude with interactive input only. Paddock message and PR delivery are unavailable: %v\n", err)
+		} else {
+			defer cleanup()
 		}
-		defer cleanup()
 		defer os.Remove(store.claudeInboxFile(t.ID))
 	}
 	if err = wrapClipboardCommand(t, store.Home, exe, c); err != nil {

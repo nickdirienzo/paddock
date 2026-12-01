@@ -39,6 +39,14 @@ resume, including Claude's user config at `$CLAUDE_CONFIG_DIR/.claude.json`.
 After upgrading Paddock, exit and resume an affected host Claude task to restore
 default config lookup. Existing tasks with custom config directories retain them.
 
+Host Claude tasks can start and resume across Claude Code upgrades. Paddock enables
+its native inbox on versions tested for peer messaging (2.1.286, 2.1.325, and
+2.1.332). On other versions, Claude starts with interactive input only. You can
+type in the terminal as usual. `paddock message` reports the inbox as unavailable
+and watched PR comments stay pending. For new tasks that need delivery, set
+`PADDOCK_CLAUDE_BIN` to a tested executable. Rex captures this override when you
+run `paddock rex setup`.
+
 ```sh
 cd /path/to/any/git/repository
 paddock run "Implement feature X" --agent codex

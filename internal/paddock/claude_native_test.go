@@ -28,7 +28,7 @@ import (
 func TestNativeClaudeInboxAndResume(t *testing.T) {
 	agent := os.Getenv("PADDOCK_NATIVE_CLAUDE")
 	if agent == "" {
-		t.Skip("set PADDOCK_NATIVE_CLAUDE to a qualified Claude binary")
+		t.Skip("set PADDOCK_NATIVE_CLAUDE to the Claude binary to qualify")
 	}
 	for _, ttl := range []string{"", "1h"} {
 		t.Run("ttl="+ttl, func(t *testing.T) { testNativeClaudeInboxAndResume(t, agent, ttl) })
@@ -38,7 +38,7 @@ func TestNativeClaudeInboxAndResume(t *testing.T) {
 func testNativeClaudeInboxAndResume(t *testing.T, agent, ttl string) {
 	if ttl != "" {
 		version, err := exec.Command(agent, "--version").Output()
-		if err != nil || strings.TrimSpace(string(version)) != claudeInboxVersion {
+		if err != nil || strings.TrimSpace(string(version)) != "2.1.325 (Claude Code)" {
 			t.Skip("Claude TTL launches require the new 2.1.325 runtime")
 		}
 	}
@@ -228,7 +228,7 @@ func testNativeClaudeInboxAndResume(t *testing.T, agent, ttl string) {
 		}
 		command := exec.Command(agent, args...)
 		command.Dir, command.Env = worktree, env
-		inbox, cleanup, err := prepareHostClaudeInbox(task, command)
+		inbox, cleanup, err := configureClaudeInbox(task, command)
 		if err != nil {
 			t.Fatal(err)
 		}

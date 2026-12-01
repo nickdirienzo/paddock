@@ -183,7 +183,9 @@ arrive individually. GitHub does not support eyes reactions on review summaries.
 It does not create child tasks based on comment wording. Only explicitly watched PRs
 and authorized authors trigger delivery. Incoming PR message delivery supports
 Codex and Claude tasks on the host and in OpenShell.
-Claude inbox delivery accepts Claude Code 2.1.286 and 2.1.325. New images pin 2.1.325.
+Host Claude inbox delivery supports Claude Code 2.1.286, 2.1.325, and 2.1.332.
+Other host versions can start and resume interactively. Watched comments stay
+pending while the inbox is unavailable. OpenShell images pin 2.1.325.
 Claude applies its own peer-message admission and tool approvals; held or uncertain
 deliveries require inspection, never terminal typing or blind retries.
 

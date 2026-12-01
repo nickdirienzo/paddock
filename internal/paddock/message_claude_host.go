@@ -14,10 +14,12 @@ import (
 	"time"
 )
 
-const claudeInboxVersion = "2.1.325 (Claude Code)"
-
 func qualifiedClaudeInboxVersion(version string) bool {
-	return version == "2.1.286 (Claude Code)" || version == claudeInboxVersion
+	switch version {
+	case "2.1.286 (Claude Code)", "2.1.325 (Claude Code)", "2.1.332 (Claude Code)":
+		return true
+	}
+	return false
 }
 
 type claudeInbox struct {
@@ -34,19 +36,25 @@ func (s *Store) claudeInboxFile(id string) string {
 // Only the supervisor holding the process lease creates this private inbox.
 // A short temporary path also fits macOS's Unix socket path limit.
 func prepareHostClaudeInbox(t Task, c *exec.Cmd) (claudeInbox, func(), error) {
-	var inbox claudeInbox
-	noop := func() {}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	version, err := agentCommandContext(ctx, t, "--version").Output()
-	if err != nil || !qualifiedClaudeInboxVersion(strings.TrimSpace(string(version))) {
-		return inbox, noop, fmt.Errorf("Claude inbox delivery requires qualified Claude Code 2.1.286 or 2.1.325 (version check: %q, %v)", strings.TrimSpace(string(version)), err)
+	if err != nil {
+		return claudeInbox{}, nil, fmt.Errorf("checking Claude Code version: %w", err)
 	}
+	if !qualifiedClaudeInboxVersion(strings.TrimSpace(string(version))) {
+		return claudeInbox{}, nil, fmt.Errorf("host inbox delivery has not been verified for %q", strings.TrimSpace(string(version)))
+	}
+	return configureClaudeInbox(t, c)
+}
+
+// The native qualification test also exercises this transport with candidate releases.
+func configureClaudeInbox(t Task, c *exec.Cmd) (claudeInbox, func(), error) {
 	dir, err := os.MkdirTemp("", "pd-")
 	if err != nil {
-		return inbox, noop, err
+		return claudeInbox{}, nil, err
 	}
-	inbox = claudeInbox{Conversation: t.Session.ConversationID, Generation: t.Session.Generation, Socket: filepath.Join(dir, "inbox")}
+	inbox := claudeInbox{Conversation: t.Session.ConversationID, Generation: t.Session.Generation, Socket: filepath.Join(dir, "inbox")}
 	c.Args = append([]string{c.Args[0], "--messaging-socket-path", inbox.Socket}, c.Args[1:]...)
 	return inbox, func() { _ = os.RemoveAll(dir) }, nil
 }
@@ -54,7 +62,7 @@ func prepareHostClaudeInbox(t Task, c *exec.Cmd) (claudeInbox, func(), error) {
 func (s Service) messageHostClaude(ctx context.Context, t Task, body string) (string, error) {
 	inbox, err := s.Store.hostClaudeInbox(t)
 	if err != nil {
-		return "", fmt.Errorf("%w: Claude inbox is not ready; host sessions launched before inbox support must exit and be resumed: %v", ErrAgentOffline, err)
+		return "", fmt.Errorf("%w: Claude inbox is unavailable (%v); host inbox delivery requires a Paddock-qualified Claude version when the task starts or resumes", ErrAgentOffline, err)
 	}
 	if err = s.Store.TouchActivity(t.ID); err != nil {
 		return "", err

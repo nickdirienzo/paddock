@@ -6,6 +6,19 @@ unavailable. See [launcher configurations](launchers.md) for the current executi
 settings and [identity acceptance](identity-acceptance.md) for earlier runtime
 validation.
 
+## Qualifying a host Claude upgrade
+
+Run the candidate executable against the local model fixture before adding its
+version to `qualifiedClaudeInboxVersion`. The fixture uses a temporary Claude
+home and exercises native delivery, resume, and tool approval handling.
+
+```sh
+PADDOCK_NATIVE_CLAUDE=/absolute/path/to/claude \
+  go test ./internal/paddock -run '^TestNativeClaudeInboxAndResume$/^ttl=$' -count=1 -v
+```
+
+Claude Code 2.1.332 passed this host fixture on macOS.
+
 ## Claude delivery — 2026-11-09
 
 Native message routing supported Claude in host and OpenShell tasks. Host
