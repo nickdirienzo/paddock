@@ -24,7 +24,8 @@ const help = `Paddock — a local control plane for coding agents
   paddock run [<prompt>|-] [--prompt-file path] [--images-file JSON] [--agent codex|claude] [--terminal auto|rex|screen]
                            [--identity name] [--launcher name] [--model MODEL] [--codex-tui default|scrollback|fullscreen]
                            [--requester id] [--requester-source service] [--external-id id] [--context-file JSON]
-                           [--idle-ttl duration] [--runtime openshell|host] [--repo path] [--base ref] [--json] [--detach] [--client Rex-client-id]
+                           [--idle-ttl duration] [--runtime openshell|host] [--repo path] [--base ref] [--name label]
+                           [--json] [--detach] [--client Rex-client-id]
   paddock delegate [<prompt>|-] [--prompt-file path] [--parent id] [run options]
   paddock message <id> "message" [--images-file JSON] [--external-id id] [--json]
   paddock tasks [--json]
@@ -55,6 +56,7 @@ Task IDs accept unique prefixes. State: PADDOCK_HOME or ~/.local/state/paddock.
 Bare attach opens a host shell tab. Attach with an ID reconnects to that agent.
 Run opens its Rex session automatically; --detach or --json keeps it in the background.
 --repo accepts a registered name, a working-tree path, or a bare-repository path.
+--name labels the terminal session NAME-TASK_ID; without it the label starts with --requester-source, else paddock.
 --idle-ttl requires a positive duration, e.g. 24h; omitted by default. Children opt in separately.
 Use - to read a multiline prompt from stdin until EOF, or --prompt-file to read a file.
 `
@@ -286,7 +288,7 @@ func run(args []string, out io.Writer) error {
 	if command == "shell-setup" {
 		return runShellSetup(args[1:], out)
 	}
-	allowed := map[string]string{"run": "images-file prompt-file idle-ttl agent model terminal repo base runtime identity launcher codex-tui requester requester-source external-id context-file json detach client", "delegate": "images-file prompt-file idle-ttl agent model terminal repo base runtime parent identity launcher codex-tui requester requester-source external-id context-file json", "resume": "json detach client codex-tui", "revive": "json detach client", "message": "images-file external-id json", "tasks": "json", "show": "json", "output": "after limit json", "artifacts": "json", "attach": "client", "__run": "generation", "__paste": "generation resume-notice"}
+	allowed := map[string]string{"run": "images-file prompt-file idle-ttl agent model terminal repo base runtime identity launcher codex-tui requester requester-source external-id context-file name json detach client", "delegate": "images-file prompt-file idle-ttl agent model terminal repo base runtime parent identity launcher codex-tui requester requester-source external-id context-file name json", "resume": "json detach client codex-tui", "revive": "json detach client", "message": "images-file external-id json", "tasks": "json", "show": "json", "output": "after limit json", "artifacts": "json", "attach": "client", "__run": "generation", "__paste": "generation resume-notice"}
 	flags, ok := allowed[command]
 	if !ok {
 		return fmt.Errorf("unknown command %q; use paddock --help", command)
@@ -443,7 +445,7 @@ func run(args []string, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		t, err := service.Run(ctx, paddock.RunOptions{Images: images, Prompt: prompt, IdleTTL: o["idle-ttl"], Parent: parent, Agent: o["agent"], Model: o["model"], Backend: o["terminal"], Repo: o["repo"], Base: o["base"], Runtime: o["runtime"], Identity: o["identity"], Launcher: o["launcher"], CodexTUI: o["codex-tui"], Requester: o["requester"], RequesterSource: o["requester-source"], ExternalID: o["external-id"], Context: contextFields})
+		t, err := service.Run(ctx, paddock.RunOptions{Images: images, Prompt: prompt, IdleTTL: o["idle-ttl"], Parent: parent, Agent: o["agent"], Model: o["model"], Backend: o["terminal"], Repo: o["repo"], Base: o["base"], Runtime: o["runtime"], Identity: o["identity"], Launcher: o["launcher"], CodexTUI: o["codex-tui"], Requester: o["requester"], RequesterSource: o["requester-source"], ExternalID: o["external-id"], Name: o["name"], Context: contextFields})
 		if err != nil {
 			return err
 		}
