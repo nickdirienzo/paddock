@@ -276,10 +276,7 @@ func (s Service) resumeLocked(ctx context.Context, id string) (Task, error) {
 			v.Session.GroupID = v.Session.ID
 		}
 		v.Session.ID, v.Session.BlockID, v.Session.WindowID = "", "", ""
-		v.Session.Name = fmt.Sprintf("paddock-%s-%d", id, v.Session.Generation)
-		if v.Role == "tp" {
-			v.Session.Name = fmt.Sprintf("team-principal-%s-%d", id, v.Session.Generation)
-		}
+		v.Session.Name = fmt.Sprintf("%s-%d", sessionLabel(v.Name, v.Role, v.Provenance.RequesterSource, id), v.Session.Generation)
 		v.Session.ExitCode = nil
 		v.Session.StartedAt, v.Session.EndedAt = "", ""
 		v.Status, v.Error = "starting", ""

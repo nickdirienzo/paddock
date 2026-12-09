@@ -125,7 +125,7 @@ func (s Service) prepareRevivedWorkspace(ctx context.Context, t Task, source Rep
 		t.Session.GroupID = t.Session.ID
 	}
 	t.Session.ID, t.Session.BlockID, t.Session.WindowID = "", "", ""
-	t.Session.Name = fmt.Sprintf("paddock-%s-%d", t.ID, next)
+	t.Session.Name = fmt.Sprintf("%s-%d", sessionLabel(t.Name, t.Role, t.Provenance.RequesterSource, t.ID), next)
 	t.Session.StartedAt, t.Session.EndedAt = "", ""
 	t.Session.ExitCode = nil
 	checkpoint := *t.Archive

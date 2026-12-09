@@ -41,6 +41,7 @@ type Task struct {
 	Runtime            string            `json:"runtime,omitempty"` // empty on legacy host tasks
 	OpenShell          *OpenShellTask    `json:"openshell,omitempty"`
 	ID                 string            `json:"id"`
+	Name               string            `json:"name,omitempty"`
 	SignalID           string            `json:"signal_id,omitempty"`
 	RelatedTaskID      string            `json:"related_task_id,omitempty"`
 	ParentID           string            `json:"parent_id,omitempty"`

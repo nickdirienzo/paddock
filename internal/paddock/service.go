@@ -32,6 +32,7 @@ type RunOptions struct {
 	Prompt, Parent, Agent, Model, Backend, Repo, Base, ID      string
 	SignalID, RelatedTaskID, Runtime, Role                     string
 	Identity, Launcher, Requester, RequesterSource, ExternalID string
+	Name                                                       string
 	IdleTTL                                                    string
 	CodexTUI                                                   string
 	Images                                                     []InputImage
@@ -52,6 +53,9 @@ func (s Service) Run(ctx context.Context, o RunOptions) (Task, error) {
 	var err error
 	o.Prompt = ImageMessageBody(o.Prompt, o.Images)
 	if err = validateCodexTUI(o.CodexTUI); err != nil {
+		return empty, err
+	}
+	if err = validateTaskName(o.Name); err != nil {
 		return empty, err
 	}
 	o.IdleTTL, err = NormalizeIdleTTL(o.IdleTTL)
@@ -265,12 +269,9 @@ func (s Service) runHost(ctx context.Context, o RunOptions, repo Repository) (Ta
 	}
 	session.TrustProject = trusted && o.Agent == "codex"
 	session.AgentPath = agentPath
-	session.Name = "paddock-" + id
-	if o.Role == "tp" {
-		session.Name = "team-principal-" + id
-	}
+	session.Name = sessionLabel(o.Name, o.Role, o.provenance.RequesterSource, id)
 	o.provenance.Capabilities = executionCapabilities(false, false)
-	t := Task{ID: id, Launcher: &o.launcher, Provenance: o.provenance, IdleTTL: o.IdleTTL, Role: o.Role, SignalID: o.SignalID, RelatedTaskID: o.RelatedTaskID, ParentID: o.Parent, Prompt: o.Prompt, Repo: repo.Root, CommonDir: repo.CommonDir, Base: repo.Base, BaseCommit: repo.Commit,
+	t := Task{ID: id, Name: o.Name, Launcher: &o.launcher, Provenance: o.provenance, IdleTTL: o.IdleTTL, Role: o.Role, SignalID: o.SignalID, RelatedTaskID: o.RelatedTaskID, ParentID: o.Parent, Prompt: o.Prompt, Repo: repo.Root, CommonDir: repo.CommonDir, Base: repo.Base, BaseCommit: repo.Commit,
 		Branch: "paddock/" + id, Worktree: filepath.Join(s.Store.Home, "worktrees", id), Status: "preparing", CreatedAt: now(), UpdatedAt: now(), LastActivityAt: now(), LastWorkAt: now(), Session: session}
 	// Never put state or new worktrees inside the caller's checkout.
 	t.Runtime = "host"

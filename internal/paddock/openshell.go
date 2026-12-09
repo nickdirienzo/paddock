@@ -277,7 +277,7 @@ func (s Service) runOpenShell(ctx context.Context, o RunOptions, repo Repository
 	session.CodexTUI = o.CodexTUI
 	session.AgentPath = "/usr/local/bin/" + o.Agent
 	session.Generation = 1
-	session.Name = "paddock-" + id
+	session.Name = sessionLabel(o.Name, o.Role, o.provenance.RequesterSource, id)
 	session.AgentHome = "/home/sandbox/." + o.Agent
 	if o.Agent == "claude" {
 		session.ConversationID = newConversationID()
@@ -303,7 +303,7 @@ func (s Service) runOpenShell(ctx context.Context, o RunOptions, repo Repository
 	} else {
 		remote = ""
 	}
-	t = Task{InputImages: o.Images, ID: id, Launcher: &o.launcher, IdleTTL: o.IdleTTL, Runtime: "openshell", Provenance: o.provenance, OpenShell: &OpenShellTask{Config: c, Name: name, Provider: provider, Repository: remote, Identity: binding, GitAuthorEmail: mail, GitAuthorName: author}, ParentID: o.Parent, SignalID: o.SignalID, RelatedTaskID: o.RelatedTaskID, Prompt: o.Prompt, Repo: repo.Root, CommonDir: repo.CommonDir, Base: repo.Base, BaseCommit: repo.Commit, Branch: "paddock/" + id, Worktree: "/sandbox/worktree", Status: "preparing", CreatedAt: now(), UpdatedAt: now(), LastActivityAt: now(), LastWorkAt: now(), Session: session}
+	t = Task{InputImages: o.Images, ID: id, Name: o.Name, Launcher: &o.launcher, IdleTTL: o.IdleTTL, Runtime: "openshell", Provenance: o.provenance, OpenShell: &OpenShellTask{Config: c, Name: name, Provider: provider, Repository: remote, Identity: binding, GitAuthorEmail: mail, GitAuthorName: author}, ParentID: o.Parent, SignalID: o.SignalID, RelatedTaskID: o.RelatedTaskID, Prompt: o.Prompt, Repo: repo.Root, CommonDir: repo.CommonDir, Base: repo.Base, BaseCommit: repo.Commit, Branch: "paddock/" + id, Worktree: "/sandbox/worktree", Status: "preparing", CreatedAt: now(), UpdatedAt: now(), LastActivityAt: now(), LastWorkAt: now(), Session: session}
 	t.OpenShell.AgentProxy, e = sandboxAgentProxy(s.Store.Home, c.Binary, o.Agent)
 	if e != nil {
 		return t, e
