@@ -29,5 +29,8 @@ set -eu
 mkdir -p "$HOME/.local/bin"
 install -m 755 bin/paddock "$HOME/.local/bin/paddock"
 ditto bin/Paddock.app "$HOME/.local/bin/Paddock.app"
-"$HOME/.local/bin/Paddock.app/Contents/MacOS/Paddock" --authorize
+# Launch Services must register the installed bundle before the first prompt.
+open -n -W -g "$HOME/.local/bin/Paddock.app" --args --authorize
+# open reports launch success even if the user declined permission.
+printf '[]' | "$HOME/.local/bin/Paddock.app/Contents/MacOS/Paddock" --post
 """
