@@ -195,7 +195,7 @@ func (s Service) SyncRunningAccess(ctx context.Context) error {
 		if len(requests) == 0 {
 			continue
 		}
-		notifyErr := notifyAccessRequests(task, requests)
+		notifyErr := s.notifyAccessRequests(ctx, task, requests)
 		if err = s.Store.updateAccessState(task.ID, func(state *accessTaskState) error {
 			for _, request := range requests {
 				if r := state.Requests[request.ID]; r != nil && r.NotifiedAt == request.NotifiedAt {
@@ -216,10 +216,15 @@ func (s Service) SyncRunningAccess(ctx context.Context) error {
 	return errors.Join(failures...)
 }
 
-func notifyAccessRequests(task Task, requests []AccessRequest) error {
+func (s Service) notifyAccessRequests(ctx context.Context, task Task, requests []AccessRequest) error {
 	if len(requests) == 0 || os.Getenv("PADDOCK_DESKTOP_NOTIFICATIONS") == "0" || runtime.GOOS != "darwin" {
 		return nil
 	}
+	if postAccessNotifications(ctx, s.Executable, s.Store.Home, requests) {
+		return nil
+	}
+	// CLI-only installs and Macs without notification permission retain the
+	// informational AppleScript banner.
 	hosts := make([]string, 0, len(requests))
 	for _, request := range requests {
 		endpoint := strings.Fields(request.Endpoints)

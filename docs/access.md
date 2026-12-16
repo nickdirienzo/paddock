@@ -2,6 +2,37 @@
 
 Paddock exposes task-bound OpenShell network proposals for Arnold's Slack approval cards. The CLI uses `protocol_version: 1`; immutable network snapshots use `schema_version: 1`. Complete scope is displayed and sealed to a revision, while raw review tokens remain private host state.
 
+## macOS notifications
+
+On macOS 13 or later with the Xcode Command Line Tools installed, run this
+from the checkout to update `~/.local/bin/paddock` and install the optional
+`Paddock.app` beside it.
+
+```sh
+mise run install-notifications
+```
+
+Allow notifications when macOS asks. If you previously declined, enable
+Paddock in **System Settings → Notifications**. Restart an existing background
+poller with `paddock github stop && paddock github start` so it uses the updated
+CLI. Run `paddock github start` if you want to start background polling for
+the first time.
+
+Each new request gets its own banner. Click it to inspect the full rule, then
+choose **Approve**, **Ignore**, or **Cancel**. Paddock refreshes the request
+before review and checks the revision again on approval. Changed, resolved,
+or unsupported requests cannot be approved from the old banner.
+
+Choose **Ignore** directly from the banner's options to hide just that revision
+in the local inbox. OpenShell keeps the request pending. In `paddock access inbox`,
+press **Tab** to see ignored requests and **I** to restore one. Closing a banner
+leaves the inbox unchanged.
+
+Already delivered banners stay informational. Use `paddock access inbox` for
+those requests. If the helper is missing or can't post, Paddock falls back to
+the original AppleScript banner. Set `PADDOCK_DESKTOP_NOTIFICATIONS=0` before
+starting the poller to disable both.
+
 ## CLI contract
 
 ```sh

@@ -52,6 +52,9 @@ install -m 755 bin/paddock ~/.local/bin/paddock
 
 Keep `~/.local/bin` on your PATH.
 
+On macOS, you can also [review and approve network requests from
+notifications](docs/access.md#macos-notifications) with `mise run install-notifications`.
+
 New tasks run in OpenShell by default. Follow the [OpenShell setup
 guide](docs/openshell.md) to configure the sandbox, agent authentication, and
 GitHub access before starting a task.

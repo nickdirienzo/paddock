@@ -15,3 +15,19 @@ run = "go vet ./... && go test ./..."
 
 [tasks.fmt]
 run = "gofmt -w cmd internal"
+
+[tasks.build-notifications]
+description = "Build the CLI and optional macOS notification app"
+depends = ["build"]
+run = "sh macos/build.sh"
+
+[tasks.install-notifications]
+description = "Install Paddock and its macOS notification app in ~/.local/bin and request notification permission"
+depends = ["build-notifications"]
+run = """
+set -eu
+mkdir -p "$HOME/.local/bin"
+install -m 755 bin/paddock "$HOME/.local/bin/paddock"
+ditto bin/Paddock.app "$HOME/.local/bin/Paddock.app"
+"$HOME/.local/bin/Paddock.app/Contents/MacOS/Paddock" --authorize
+"""

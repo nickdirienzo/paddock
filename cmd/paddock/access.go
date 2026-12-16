@@ -75,7 +75,7 @@ func runAccess(args []string, out io.Writer) error {
 	if command == "list" || command == "decide" || command == "reconcile" || (command == "show" && hasAccessTaskFlag(args[1:])) {
 		return runAccessV1(args, out)
 	}
-	allowed := map[string]string{"inbox": "", "pending": "json", "show": "json", "approve": "json", "reject": "reason json"}
+	allowed := map[string]string{"__desktop": "", "inbox": "", "pending": "json", "show": "json", "approve": "json", "reject": "reason json"}
 	flags, ok := allowed[command]
 	if !ok {
 		return fmt.Errorf("unknown access command %q; use paddock access --help", command)
@@ -89,6 +89,10 @@ func runAccess(args []string, out io.Writer) error {
 		return nil
 	}
 	switch command {
+	case "__desktop":
+		if len(pos) != 2 {
+			return fmt.Errorf("expected notification action and request key")
+		}
 	case "inbox":
 		if len(pos) != 0 {
 			return fmt.Errorf("access inbox accepts no arguments")
@@ -124,6 +128,14 @@ func runAccess(args []string, out io.Writer) error {
 	}
 	service := paddock.Service{Store: store, Executable: exe}
 	ctx := context.Background()
+	if command == "__desktop" {
+		result, err := service.DesktopAccess(ctx, pos[0], pos[1])
+		if err != nil {
+			return err
+		}
+		result.Message = inboxText(result.Message)
+		return emit(out, result)
+	}
 	if command == "inbox" {
 		return runAccessInbox(service, out)
 	}
