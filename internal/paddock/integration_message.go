@@ -63,7 +63,7 @@ func (s *Store) claimMessage(taskID, caller, externalID, body string, authored b
 		if err != nil {
 			return err
 		}
-		if caller == accessNotificationCaller {
+		if caller == accessNotificationCaller || caller == accessApplicationCaller {
 			// A stale poller may still hold a pending copy after the access
 			// outbox was terminally disposed. Check its durable admission while
 			// holding the same operation/registry locks as every message claim.
@@ -72,7 +72,7 @@ func (s *Store) claimMessage(taskID, caller, externalID, body string, authored b
 				return err
 			}
 			d := state.Decisions[strings.TrimPrefix(externalID, "access:")]
-			if d == nil || !d.BackendAcknowledged || d.NotificationBody != body || d.Receipt.Notification.ExternalID != externalID {
+			if d == nil || !d.canNotify() || d.Receipt.Notification.CallerNamespace != caller || d.NotificationBody != body || d.Receipt.Notification.ExternalID != externalID {
 				return fmt.Errorf("invalid access notification identity")
 			}
 			if d.Receipt.Notification.Status != "pending" {

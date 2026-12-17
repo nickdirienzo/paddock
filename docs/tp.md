@@ -52,11 +52,14 @@ Task status, terminal observations, and GitHub state stay authoritative in their
 existing sources. TP is instructed to refresh those sources and distinguish
 verified outcomes from stopped processes, stale evidence, and missing results.
 It does not treat task or PR text as authorization. Permission requests use the
-existing Paddock/OpenShell controls when available; the user must approve the
-exact scope before TP applies a grant.
+existing Paddock/OpenShell controls. The operator must authorize the exact
+scope before TP applies a grant.
 
-This initial slice is interactive. There is no proactive inbox, background
-planner, automatic task generation, or continuously running supervisor LLM.
+The shared host poller sends [OpenShell reviews](access.md#team-principal-review)
+to this saved conversation, including proposals from scheduled and parented
+tasks. TP checks confirmed project decisions and asks once with a recommendation
+when authority is missing or ambiguous. Delivery can resume the saved conversation.
+There is no background planner or continuously running supervisor model.
 
 For task workspaces intentionally expired after shipment, use
 `paddock lifecycle context TASK_ID` to retrieve the verified archived chat and

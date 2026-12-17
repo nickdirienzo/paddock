@@ -78,3 +78,24 @@ func TestAccessCLIDecisionFileRequiresExactTaskAndVersion(t *testing.T) {
 		t.Fatal(out.String(), err)
 	}
 }
+
+func TestAccessReviewedCLIRequiresFullBinding(t *testing.T) {
+	_, task := accessCLIState(t)
+	const id = "4cf929e5-cd07-43c4-a6e4-b0b7efb9ec89"
+	const revision = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	for _, args := range [][]string{
+		{"approve", id, "--task", task, "--reason", "fixture"},
+		{"approve", id, "--revision", revision, "--reason", "fixture"},
+		{"approve", id, "--task", task, "--revision", revision, "--reason", " "},
+		{"approve", id, "--task", task, "--revision", "latest", "--reason", "fixture"},
+		{"approve", id[:8], "--task", task, "--revision", revision, "--reason", "fixture"},
+		{"reject", id, "--task", task, "--revision", revision},
+	} {
+		var out bytes.Buffer
+		err := run(append([]string{"access"}, args...), &out)
+		var result paddock.AccessDecisionResponse
+		if err == nil || json.Unmarshal(out.Bytes(), &result) != nil || result.Error == nil || result.Error.Code != "invalid_input" || result.Receipt != nil {
+			t.Fatal(args, err, out.String())
+		}
+	}
+}

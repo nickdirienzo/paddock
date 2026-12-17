@@ -213,6 +213,9 @@ func (m *inboxModel) show(r paddock.AccessShowResponse) {
 	m.busy, m.view = "", nil
 	v := r.Request
 	parts := []string{m.row.taskLabel}
+	if m.row.TPReviewStatus != "" && v != nil && m.row.ReviewRevision == v.Revision {
+		parts = append(parts, "Team Principal review delivery: "+m.row.TPReviewStatus)
+	}
 	if v != nil && v.ID == m.row.ID && v.TaskID == m.row.TaskID && v.Review != nil {
 		if m.row.ReviewRevision != "" && m.row.ReviewRevision == v.Revision && m.row.InboxOperation != "" {
 			parts = append(parts, m.row.InboxOperation)

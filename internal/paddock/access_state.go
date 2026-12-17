@@ -38,10 +38,17 @@ type accessStoredRequest struct {
 	DesktopNotificationError string                          `json:"desktop_notification_error,omitempty"`
 }
 type accessStoredSnapshot struct {
-	Snapshot    AccessSnapshot `json:"snapshot"`
-	ReviewToken string         `json:"review_token"`
+	// Only newly observed pending revisions opt in. An absent field on an
+	// existing ledger is an inbox-only baseline, never a missing receipt.
+	RouteToTP            bool           `json:"route_to_tp,omitempty"`
+	TPBodyHash           string         `json:"tp_body_hash,omitempty"`
+	TP                   *accessTPRoute `json:"tp,omitempty"`
+	OriginConversationID string         `json:"origin_conversation_id,omitempty"`
+	Snapshot             AccessSnapshot `json:"snapshot"`
+	ReviewToken          string         `json:"review_token"`
 }
 type accessStoredDecision struct {
+	TrackApplication    bool                `json:"track_application,omitempty"`
 	Receipt             AccessReceipt       `json:"receipt"`
 	Input               AccessDecisionInput `json:"input"`
 	BackendRequestID    string              `json:"backend_request_id"`
@@ -211,7 +218,10 @@ func (s *Store) accessNotificationView(d accessStoredDecision) (AccessNotificati
 	if n.Status == "unavailable" {
 		return n, nil
 	}
-	b, err := os.ReadFile(s.messageReceiptPath(d.Receipt.TaskID, accessNotificationCaller, n.ExternalID))
+	if n.CallerNamespace != accessNotificationCaller && n.CallerNamespace != accessApplicationCaller {
+		return n, fmt.Errorf("invalid access notification namespace")
+	}
+	b, err := os.ReadFile(s.messageReceiptPath(d.Receipt.TaskID, n.CallerNamespace, n.ExternalID))
 	if errors.Is(err, os.ErrNotExist) {
 		return n, nil
 	}
@@ -222,7 +232,7 @@ func (s *Store) accessNotificationView(d accessStoredDecision) (AccessNotificati
 	if err = json.Unmarshal(b, &r); err != nil {
 		return n, err
 	}
-	if r.Version != 1 || r.TaskID != d.Receipt.TaskID || r.Caller != accessNotificationCaller || r.ExternalID != n.ExternalID || r.Body != d.NotificationBody {
+	if r.Version != 1 || r.TaskID != d.Receipt.TaskID || r.Caller != n.CallerNamespace || r.ExternalID != n.ExternalID || r.Body != d.NotificationBody {
 		return n, fmt.Errorf("access message receipt identity changed")
 	}
 	n.Status, n.ThreadID = r.Status, r.ThreadID
@@ -264,6 +274,9 @@ func (s Service) noPendingAccessDecisions(taskID string) error {
 		if d.Receipt.Decision.State == "claimed" || d.Receipt.Decision.State == "applying" || d.Receipt.Decision.State == "uncertain" {
 			return fmt.Errorf("pending or uncertain access decision")
 		}
+		if d.TrackApplication && d.awaitingApplication() && d.Receipt.Notification.Status == "delivered" && d.Receipt.Grant.ApplicationStatus == "pending" {
+			return fmt.Errorf("pending access policy reload")
+		}
 		switch d.Receipt.Notification.Status {
 		case "pending", "claimed", "uncertain":
 			return fmt.Errorf("pending or uncertain access notification")
@@ -273,7 +286,7 @@ func (s Service) noPendingAccessDecisions(taskID string) error {
 }
 
 func (s Service) accessMessageDisposed(r MessageReceipt) bool {
-	if r.Caller != accessNotificationCaller || !strings.HasPrefix(r.ExternalID, "access:") {
+	if (r.Caller != accessNotificationCaller && r.Caller != accessApplicationCaller) || !strings.HasPrefix(r.ExternalID, "access:") {
 		return false
 	}
 	id := strings.TrimPrefix(r.ExternalID, "access:")
@@ -285,5 +298,10 @@ func (s Service) accessMessageDisposed(r MessageReceipt) bool {
 		return false
 	}
 	d := v.Decisions[id]
+	// A terminal application report supersedes a definitely-unsent
+	// acknowledgement. A claimed or uncertain receipt can never be hidden.
+	if d != nil && r.Status == "pending" && r.Caller == accessNotificationCaller && d.Receipt.Notification.CallerNamespace == accessApplicationCaller && d.Receipt.Notification.ExternalID == r.ExternalID {
+		return true
+	}
 	return d != nil && d.Receipt.Notification.Status == "unavailable" && d.NotificationBody == r.Body && d.Receipt.Notification.ExternalID == r.ExternalID
 }

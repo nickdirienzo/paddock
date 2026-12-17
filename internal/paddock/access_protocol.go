@@ -12,6 +12,7 @@ import (
 )
 
 const AccessProtocolVersion = 1
+const accessApplicationCaller = "paddock:access-application"
 const accessNotificationCaller = "paddock:access-notification"
 const maxAccessInput = 64 << 10
 

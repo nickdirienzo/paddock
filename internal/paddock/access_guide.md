@@ -2,6 +2,8 @@
 
 Submitting a request only asks for review. It does not grant access. Request the narrowest access needed for the authorized task instead of stopping to ask whether you may request it. The operator decides the grant. Never bypass the sandbox or retrieve host credentials.
 
+The host routes submitted proposals for review. You do not need to find a reviewer or relay the request through another task. A review notification or recommendation grants nothing. If the host reports a failed decision or reload, stay blocked and report the limitation. Check the existing proposal before submitting another.
+
 ## Network requests
 
 Read `/etc/openshell/skills/policy_advisor.md` if it exists. If it is missing, use this bundled fallback. OpenShell has had workload guide-installation failures; a missing file does not establish that its agent API is unavailable.

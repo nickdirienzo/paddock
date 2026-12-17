@@ -48,10 +48,15 @@ func (s Service) messageImagesExpected(ctx context.Context, task Task, body stri
 	if err != nil {
 		return "", err
 	}
-	if expected != nil && (accessTargetFor(task) != accessTargetFor(*expected) || task.Session.ConversationID != expected.Session.ConversationID || task.WorkspaceRemovedAt != "" || (task.Archive != nil && task.Archive.Phase != "" && task.Archive.Phase != "revived")) {
+	if expected != nil && (task.Role != expected.Role || task.RuntimeName() != expected.RuntimeName() || task.Session.Agent != expected.Session.Agent || task.Worktree != expected.Worktree || accessTargetFor(task) != accessTargetFor(*expected) || task.Session.ConversationID != expected.Session.ConversationID || task.WorkspaceRemovedAt != "" || (task.Archive != nil && task.Archive.Phase != "" && task.Archive.Phase != "revived")) {
 		return "", ErrMessageTargetChanged
 	}
-	if expected != nil {
+	if expected != nil && expected.Role == "tp" {
+		principal, err := s.Store.accessPrincipal()
+		if err != nil || tpRoute(principal) != tpRoute(*expected) {
+			return "", ErrMessageTargetChanged
+		}
+	} else if expected != nil {
 		// Check while holding the actual messaging operation lease: an access
 		// inspection may have learned of remote replacement after the outbox's
 		// earlier registry read. No cached .Ready state can override that proof.
@@ -94,6 +99,9 @@ func (s Service) messageImagesExpected(ctx context.Context, task Task, body stri
 	}
 	thread, err := codexTaskThread(ctx, task)
 	if err != nil {
+		if expected != nil {
+			return "", fmt.Errorf("%w: pinned Codex conversation unavailable", ErrAgentOffline)
+		}
 		return "", err
 	}
 	if err = s.Store.UpdateSession(task.ID, func(v *Session) { v.ConversationID = thread }); err != nil {

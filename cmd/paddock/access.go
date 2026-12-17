@@ -15,8 +15,8 @@ import (
 const accessHelp = `paddock access inbox
 paddock access pending [task] [--json]
 paddock access show REQUEST [--json]
-paddock access approve REQUEST [--json]
-paddock access reject REQUEST --reason TEXT [--json]
+paddock access approve REQUEST [--task TASK --revision REVISION --reason BASIS] [--json]
+paddock access reject REQUEST --reason TEXT [--task TASK --revision REVISION] [--json]
 paddock access list --task TASK [--status all|pending] [--refresh] --json
 paddock access show REQUEST --task TASK [--refresh] --json
 paddock access decide REQUEST --decision-file FILE --json
@@ -28,6 +28,9 @@ exact reviewed proposal to that task's sandbox and then notifies its agent.
 
 func printAccess(w io.Writer, request paddock.AccessRequest) {
 	fmt.Fprintf(w, "Request: %s\nTask: %s\nSandbox: %s\nStatus: %s\n", request.ID, request.TaskID, request.Sandbox, request.Status)
+	if request.TPReviewStatus != "" {
+		fmt.Fprintln(w, "Team Principal review delivery:", request.TPReviewStatus)
+	}
 	if request.Rule != "" {
 		fmt.Fprintln(w, "Rule:", request.Rule)
 	}
@@ -72,6 +75,9 @@ func runAccess(args []string, out io.Writer) error {
 		return nil
 	}
 	command := args[0]
+	if (command == "approve" || command == "reject") && hasReviewFlags(args[1:]) {
+		return runAccessV1(args, out)
+	}
 	if command == "list" || command == "decide" || command == "reconcile" || (command == "show" && hasAccessTaskFlag(args[1:])) {
 		return runAccessV1(args, out)
 	}
@@ -196,6 +202,15 @@ func runAccess(args []string, out io.Writer) error {
 		fmt.Fprintf(out, "Access was %s; inspect its durable notification with paddock access reconcile %s --task %s --json.\n", request.Status, request.ID, request.TaskID)
 	}
 	return nil
+}
+
+func hasReviewFlags(args []string) bool {
+	for _, arg := range args {
+		if arg == "--revision" || strings.HasPrefix(arg, "--revision=") {
+			return true
+		}
+	}
+	return hasAccessTaskFlag(args)
 }
 
 func hasAccessTaskFlag(args []string) bool {

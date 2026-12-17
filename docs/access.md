@@ -2,6 +2,65 @@
 
 Paddock exposes task-bound OpenShell network proposals for Arnold's Slack approval cards. The CLI uses `protocol_version: 1`; immutable network snapshots use `schema_version: 1`. Complete scope is displayed and sealed to a revision, while raw review tokens remain private host state.
 
+## Team Principal review
+
+The host runtime poller and `access pending` route fresh, sealed pending
+proposals through the registry's saved Team Principal (TP) conversation.
+The Rex requests pane opens the same host inbox. Desktop notification,
+local ignore and TP delivery are independent. Neither a parent nor a sandbox
+address is required. The host validates `tp/session.json` against its own
+task record and caller, then uses native Codex or Claude delivery. It never
+creates a TP or gives the sandbox a way to address more sessions.
+
+Upgrades leave previously recorded revisions in the operator inbox. Only
+newly observed pending revisions enter TP delivery. For a legacy row without
+a sealed revision, the first sealed observation establishes the baseline.
+An unchanged baseline never initiates a stopped-sandbox refresh. Existing
+decision notifications retain their delivery state. Automatic reload follow-ups
+apply to new decisions only.
+
+Each review identifies the task, sandbox, proposal and revision. It includes
+the full rule, validation and risk evidence as untrusted data. For snapshots
+over 64 KiB, TP must fetch the complete matching revision using the supplied
+host command. Raw review tokens and effective policies stay on the host.
+
+TP checks direct operator instructions and confirmed project decisions under
+`projects/`. An explicit authorization applies only within its original scope,
+conditions and lifetime. A task assignment, prior isolated grant, benign
+assessment or recommendation supplies no new authority. For new or ambiguous
+scope TP asks once with its recommendation, risk and exact rule. The host
+does not interpret prose as standing permission or approve on delivery.
+As with other host CLI actions, the local OS caller and native tool approvals
+remain the trust boundary. The reason records the basis for the decision.
+
+After explicit authority, use the task ID, request ID and revision originally
+reviewed. A fresh inspection guards the mutation. The same input retries
+idempotently. A changed reason or action for the same review conflicts.
+
+```sh
+paddock access show REQUEST --task TASK --refresh --json
+paddock access approve REQUEST --task TASK --revision REVISION --reason "$basis" --json
+```
+
+Use `reject` with a public reason only when the backend advertises pending-only
+rejection. On stock OpenShell, withholding approval leaves the proposal pending.
+Ignore only hides that revision locally. All decision surfaces share one winner.
+
+Inspect `tp_review_status` with `paddock access pending --json` or open the
+review in Rex. A waiting review needs a registered TP with a saved conversation.
+Use `paddock tp` to open it. The poller retries definitely unsent reviews
+after fresh inspection, including those from stopped retained tasks.
+`delivered` means native queue acceptance. Inspect `claimed`, `uncertain` or
+damaged receipts manually. Blind replay could duplicate a review. A new
+revision gets a new review. A terminal proposal ends retries.
+
+Confirmed grants, supported rejections and definite backend failures go to
+the pinned originating conversation. When a pending or unknown reload later
+matches the approved policy version and hash, the poller sends a single
+loaded or failed update. It replaces a definitely unsent acknowledgement.
+An ambiguous mutation stays unresolved for operator inspection. The sandbox
+checks `policy_reloaded: true` before retrying the work.
+
 ## macOS notifications
 
 On macOS 13 or later with the Xcode Command Line Tools installed, run this

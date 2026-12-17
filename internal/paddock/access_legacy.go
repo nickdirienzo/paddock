@@ -88,6 +88,12 @@ func (s *Store) initializeAccessMetadata(state *accessTaskState) error {
 		if old.ID != "" && old.Sandbox != r.View.Target.SandboxName {
 			return fmt.Errorf("historical access sandbox identity changed")
 		}
+		// Legacy rows have no revision. Baseline only their first sealed
+		// observation, leaving subsequent scope changes eligible for TP.
+		if snap, ok := r.Snapshots[r.View.Revision]; ok && old.ID != "" {
+			snap.RouteToTP = false
+			r.Snapshots[r.View.Revision] = snap
+		}
 		r.CreatedAt = old.CreatedAt
 		if r.CreatedAt == "" {
 			r.CreatedAt = state.CheckedAt
@@ -219,7 +225,18 @@ func (s *Store) mergeModernAccess(old []AccessRequest, taskID, status string) ([
 			if previous.ID != "" && (previous.TaskID != id || previous.Sandbox != r.View.Target.SandboxName) {
 				return nil, fmt.Errorf("access ID belongs to conflicting task or sandbox identities")
 			}
-			byID[rid] = legacyAccessView(state, r, previous)
+			row := legacyAccessView(state, r, previous)
+			row.TPReviewStatus = ""
+			if r.View.Status == "pending" && r.Winner == "" && r.Snapshots[r.View.Revision].RouteToTP {
+				m, err := s.accessTPReceipt(r)
+				row.TPReviewStatus = m.Status
+				if err != nil {
+					row.TPReviewStatus = "receipt error"
+				} else if m.Status == "" {
+					row.TPReviewStatus = "waiting"
+				}
+			}
+			byID[rid] = row
 		}
 	}
 	return filterLegacyAccess(byID, status), nil
