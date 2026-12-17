@@ -546,3 +546,175 @@ func TestAccessTPUpgradeDoesNotPollHistoricalAcknowledgements(t *testing.T) {
 		t.Fatal(b.inspections, before, sends, b.approveCalls)
 	}
 }
+
+func TestAccessTPUpgradeBacklog(t *testing.T) {
+	t.Setenv("PADDOCK_DESKTOP_NOTIFICATIONS", "0")
+	s, active, backend, _ := accessReviewFixture(t)
+	registerReviewTP(t, s.Store)
+	chunk := backend.inspection.Chunks[0]
+	// Group the reported backlog by lifecycle state. Only the running
+	// sandbox should be inspected on either side of a poller restart.
+	for _, group := range []struct {
+		status string
+		n      int
+	}{{"stopped", 712}, {"failed", 218}, {"interrupted", 61}, {"running", 28}} {
+		task := active
+		if group.status != "running" {
+			task.ID, task.Status = newID(), group.status
+			if err := s.Store.Insert(task); err != nil {
+				t.Fatal(err)
+			}
+		}
+		backend.inspection.Chunks = nil
+		for range group.n {
+			chunk.ID = newAccessUUID()
+			backend.inspection.Chunks = append(backend.inspection.Chunks, chunk)
+		}
+		if out := s.ListAccessV1(t.Context(), task.ID, true); out.Error != nil || len(out.Requests) != group.n {
+			t.Fatal(group.status, out.Error, len(out.Requests))
+		}
+		if err := s.Store.updateAccessState(task.ID, func(state *accessTaskState) error {
+			for _, r := range state.Requests {
+				snap := r.Snapshots[r.View.Revision]
+				r.Snapshots[r.View.Revision] = accessStoredSnapshot{Snapshot: snap.Snapshot, ReviewToken: snap.ReviewToken}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.messageDelivery = func(context.Context, Task, string) (string, error) {
+		t.Fatal("dispatched a historical proposal")
+		return "", nil
+	}
+	b := &countedReviewBackend{accessReviewBackend: backend}
+	s.accessBackend = b
+	for pass := 1; pass <= 2; pass++ {
+		s.Store = openTestStore(t, s.Store.Home)
+		if err := s.SyncRunningAccess(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if err := s.ReconcileAccessOutboxes(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if b.inspections != pass || len(s.Store.idleAccess) != 4 || b.approveCalls != 0 {
+			t.Fatal("unexpected backlog activity", b.inspections, len(s.Store.idleAccess), b.approveCalls)
+		}
+	}
+	rows, err := s.Store.ListAccess("", "pending")
+	if err != nil || len(rows) != 1019 {
+		t.Fatal(len(rows), err)
+	}
+	for _, row := range rows {
+		if !row.InboxReviewable || row.TPReviewStatus != "" || row.ReviewRevision == "" {
+			t.Fatal(row.ID, row.TPReviewStatus)
+		}
+	}
+}
+
+func TestAccessTPIncompleteUpgradeAndCancellation(t *testing.T) {
+	for _, origin := range []string{"legacy", "pre-upgrade", "new"} {
+		t.Run(origin, func(t *testing.T) {
+			s, task, b, id := accessReviewFixture(t)
+			tp := registerReviewTP(t, s.Store)
+			if origin == "legacy" {
+				writeHistoricalAccess(t, s.Store, AccessRequest{ID: id, TaskID: task.ID, Sandbox: task.OpenShell.Name, Status: "pending"})
+			}
+			if origin == "new" {
+				if err := s.Store.update(task.ID, func(v *Task) error { v.ParentID = tp.ID; return nil }); err != nil {
+					t.Fatal(err)
+				}
+			}
+			token := b.inspection.Chunks[0].ReviewToken
+			b.inspection.Chunks[0].ReviewToken = ""
+			if _, err := s.SyncAccess(t.Context(), task); err != nil {
+				t.Fatal(err)
+			}
+			if origin == "pre-upgrade" {
+				if err := s.Store.updateAccessState(task.ID, func(state *accessTaskState) error {
+					state.Requests[id].RouteFirstRevision = false
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := s.Store.Status(task.ID, "stopped", "", "running"); err != nil {
+				t.Fatal(err)
+			}
+			s.Store = openTestStore(t, s.Store.Home)
+			calls := 0
+			var revision string
+			s.messageDelivery = func(_ context.Context, target Task, body string) (string, error) {
+				calls++
+				if revision == "" || !strings.Contains(body, revision) || target.ID != tp.ID {
+					t.Fatal("unexpected review")
+				}
+				if calls == 1 {
+					return "", ErrAgentOffline
+				}
+				return tp.Session.ConversationID, nil
+			}
+			reconcile := func() {
+				t.Helper()
+				if err := s.ReconcileAccessOutboxes(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			reconcile()
+			// A different host process observes the seal while the poller
+			// remembers the previous idle ledger.
+			client := s
+			client.Store = openTestStore(t, s.Store.Home)
+			b.inspection.Chunks[0].ReviewToken = token
+			first := accessReviewInput(t, client, task, id)
+			if origin != "new" {
+				reconcile()
+				row, err := s.Store.GetAccess(id)
+				if err != nil || row.TPReviewStatus != "" || !row.InboxReviewable {
+					t.Fatal(row, err)
+				}
+				// Reviewing then cancelling issues no decision. Ignore hides
+				// just this revision and cannot enroll it in delivery.
+				if preview, err := s.DesktopAccess(t.Context(), "review", row.InboxKey()); err != nil || !preview.CanApprove {
+					t.Fatal(preview, err)
+				}
+				if _, err := s.DesktopAccess(t.Context(), "ignore", row.InboxKey()); err != nil {
+					t.Fatal(err)
+				}
+				reconcile()
+				b.inspection.Chunks[0].ReviewToken = "replacement"
+				revision = accessReviewInput(t, client, task, id).Revision
+				if revision == first.Revision {
+					t.Fatal("unchanged revision")
+				}
+			} else {
+				revision = first.Revision
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			if err := s.ReconcileAccessOutboxes(ctx); !errors.Is(err, context.Canceled) {
+				t.Fatal(err)
+			}
+			if _, err := s.SyncAccess(ctx, task); !errors.Is(err, context.Canceled) || calls != 0 {
+				t.Fatal(err, calls)
+			}
+			reconcile()
+			if calls != 1 {
+				t.Fatal("new work missed while poller was running", calls)
+			}
+			s.Store = openTestStore(t, s.Store.Home)
+			reconcile()
+			reconcile()
+			row, err := s.Store.GetAccess(id)
+			if err != nil || row.TPReviewStatus != "delivered" || calls != 2 || b.approveCalls != 0 {
+				t.Fatal(err, row.TPReviewStatus, calls, b.approveCalls)
+			}
+			ignored, err := s.Store.IgnoredInboxRequests()
+			if err != nil || ignored[row.InboxKey()] {
+				t.Fatal("new revision hidden", err)
+			}
+		})
+	}
+}

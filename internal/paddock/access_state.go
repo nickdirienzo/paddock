@@ -1,6 +1,7 @@
 package paddock
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,6 +31,9 @@ type accessTargetBlock struct {
 	Error  AccessError  `json:"error"`
 }
 type accessStoredRequest struct {
+	// A new, incomplete proposal can acquire its first token after restart.
+	// Older unsealed records lack this opt-in and start as inbox-only.
+	RouteFirstRevision       bool                            `json:"route_first_revision,omitempty"`
 	View                     AccessView                      `json:"view"`
 	Snapshots                map[string]accessStoredSnapshot `json:"snapshots"`
 	Winner                   string                          `json:"winner"`
@@ -64,21 +68,33 @@ func (s *Store) accessStatePath(taskID string) string {
 	return filepath.Join(s.Home, "access-v1", taskID+".json")
 }
 func (s *Store) readAccessState(taskID string) (accessTaskState, error) {
-	v := emptyAccessState(taskID)
+	b, err := s.readAccessLedger(taskID)
+	if b == nil || err != nil {
+		return emptyAccessState(taskID), err
+	}
+	return s.decodeAccessState(taskID, b)
+}
+
+func (s *Store) readAccessLedger(taskID string) ([]byte, error) {
 	if !validID(taskID) {
-		return v, fmt.Errorf("invalid access task ID")
+		return nil, fmt.Errorf("invalid access task ID")
 	}
 	b, err := os.ReadFile(s.accessStatePath(taskID))
 	if errors.Is(err, os.ErrNotExist) {
-		return v, nil
+		return nil, nil
 	}
 	if err != nil {
-		return v, err
+		return nil, err
 	}
 	if len(b) > 64<<20 {
-		return v, fmt.Errorf("access ledger exceeds safety limit")
+		return nil, fmt.Errorf("access ledger exceeds safety limit")
 	}
-	if err = json.Unmarshal(b, &v); err != nil {
+	return b, nil
+}
+
+func (s *Store) decodeAccessState(taskID string, b []byte) (accessTaskState, error) {
+	v := emptyAccessState(taskID)
+	if err := json.Unmarshal(b, &v); err != nil {
 		return v, err
 	}
 	if v.SchemaVersion != 1 || v.TaskID != taskID || v.Requests == nil || v.Decisions == nil || v.Idempotency == nil {
@@ -181,6 +197,44 @@ func (s *Store) accessState(taskID string) (accessTaskState, error) {
 	var v accessTaskState
 	err := s.withLock(func() error { var e error; v, e = s.readAccessState(taskID); return e })
 	return v, err
+}
+
+// Return nil for ledgers without outbox work. A content digest avoids decoding
+// and revalidating every historical rule on every poll. Any writer, including
+// a separate CLI process, invalidates the fast path by changing the ledger.
+// Never cache decisions: their notification receipts live in separate files.
+func (s *Store) accessOutboxState(taskID string) (*accessTaskState, error) {
+	var out *accessTaskState
+	err := s.withLock(func() error {
+		b, err := s.readAccessLedger(taskID)
+		if b == nil || err != nil {
+			return err
+		}
+		digest := sha256.Sum256(b)
+		if prior, ok := s.idleAccess[taskID]; ok && prior == digest {
+			return nil
+		}
+		state, err := s.decodeAccessState(taskID, b)
+		if err != nil {
+			return err
+		}
+		if len(state.Decisions) != 0 {
+			out = &state
+			return nil
+		}
+		for _, r := range state.Requests {
+			if r.hasRetainedReview() {
+				out = &state
+				return nil
+			}
+		}
+		if s.idleAccess == nil {
+			s.idleAccess = make(map[string][32]byte)
+		}
+		s.idleAccess[taskID] = digest
+		return nil
+	})
+	return out, err
 }
 
 func accessKey(caller, externalID string) string {

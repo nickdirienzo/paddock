@@ -124,6 +124,9 @@ func (s *Store) ListAccess(taskID, status string) ([]AccessRequest, error) {
 // SyncAccess refreshes the same structured ledger used by integration decisions.
 // Its result contains pending desktop-notification candidates, not a second inbox.
 func (s Service) SyncAccess(ctx context.Context, task Task) ([]AccessRequest, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	response := s.ListAccessV1(ctx, task.ID, true)
 	if response.Error != nil {
 		return nil, response.Error
@@ -144,6 +147,9 @@ func (s Service) SyncAccess(ctx context.Context, task Task) ([]AccessRequest, er
 	var failures []error
 	out := []AccessRequest{}
 	for _, r := range projected {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		v, ok := pending[r.ID]
 		if !ok || r.ReviewRevision != v.Revision {
 			continue
@@ -192,10 +198,16 @@ func (s Service) SyncRunningAccess(ctx context.Context) error {
 	}
 	var failures []error
 	for _, task := range tasks {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if task.RuntimeName() != "openshell" || task.OpenShell == nil || !task.OpenShell.Ready || (task.Status != "running" && task.Status != "starting") {
 			continue
 		}
 		requests, err := s.SyncAccess(ctx, task)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if err != nil {
 			failures = append(failures, fmt.Errorf("task %s: %w", task.ID, err))
 			// TP failures do not consume or suppress desktop candidates.

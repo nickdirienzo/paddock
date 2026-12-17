@@ -13,11 +13,18 @@ task record and caller, then uses native Codex or Claude delivery. It never
 creates a TP or gives the sandbox a way to address more sessions.
 
 Upgrades leave previously recorded revisions in the operator inbox. Only
-newly observed pending revisions enter TP delivery. For a legacy row without
-a sealed revision, the first sealed observation establishes the baseline.
-An unchanged baseline never initiates a stopped-sandbox refresh. Existing
-decision notifications retain their delivery state. Automatic reload follow-ups
-apply to new decisions only.
+newly observed pending revisions enter TP delivery. If a preexisting request
+lacks a complete rule or review token, its first sealed revision stays in
+the inbox for manual review. A request first seen after rollout can still
+route when its missing token arrives. These distinctions survive restarts.
+Cancel leaves the request pending and Ignore hides only the displayed
+revision locally. Neither action grants access or enrolls historical rows.
+
+An unchanged baseline never initiates a stopped-sandbox refresh. The poller
+checks the content hash of idle ledgers so another host process can record
+new work without restarting the poller. It checks decision outboxes
+separately because their delivery receipts can change independently.
+Automatic reload follow-ups apply to new decisions only.
 
 Each review identifies the task, sandbox, proposal and revision. It includes
 the full rule, validation and risk evidence as untrusted data. For snapshots

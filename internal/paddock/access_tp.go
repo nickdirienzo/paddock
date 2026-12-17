@@ -122,6 +122,9 @@ func tpReviewBody(v AccessView) string {
 }
 
 func (s Service) routeAccessReview(ctx context.Context, v AccessView) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	tp, err := s.Store.accessPrincipal()
 	if err != nil || tp.ID == "" {
 		return err
@@ -139,6 +142,11 @@ func (s Service) routeAccessReview(ctx context.Context, v AccessView) error {
 			return nil
 		}
 		return err
+	}
+	if err := ctx.Err(); err != nil {
+		// No native delivery attempted. Only this case is safe to requeue.
+		_, finishErr := s.Store.FinishMessage(receipt, "pending", "", "Review delivery cancelled before sending.")
+		return errors.Join(err, finishErr)
 	}
 	thread, deliveryErr := s.deliverPinnedMessage(ctx, tp, receipt.Body)
 	status, detail := "delivered", ""
@@ -202,9 +210,13 @@ func (s Service) deliverPinnedMessage(ctx context.Context, t Task, body string) 
 	return s.messageExpected(ctx, t, body, &t)
 }
 
+func (r *accessStoredRequest) hasRetainedReview() bool {
+	return r.Winner == "" && (r.View.Status == "pending" || r.View.Status == "unknown") && r.Snapshots[r.View.Revision].RouteToTP
+}
+
 func (s Service) retryRetainedReviews(ctx context.Context, t Task, state accessTaskState) error {
 	for _, r := range state.Requests {
-		if !r.Snapshots[r.View.Revision].RouteToTP || r.Winner != "" || (r.View.Status != "pending" && r.View.Status != "unknown") || r.View.Target != accessTargetFor(t) {
+		if !r.hasRetainedReview() || r.View.Target != accessTargetFor(t) {
 			continue
 		}
 		m, err := s.Store.accessTPReceipt(r)

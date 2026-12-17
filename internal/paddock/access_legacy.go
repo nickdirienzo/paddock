@@ -90,9 +90,12 @@ func (s *Store) initializeAccessMetadata(state *accessTaskState) error {
 		}
 		// Legacy rows have no revision. Baseline only their first sealed
 		// observation, leaving subsequent scope changes eligible for TP.
-		if snap, ok := r.Snapshots[r.View.Revision]; ok && old.ID != "" {
-			snap.RouteToTP = false
-			r.Snapshots[r.View.Revision] = snap
+		if old.ID != "" {
+			r.RouteFirstRevision = false
+			if snap, ok := r.Snapshots[r.View.Revision]; ok {
+				snap.RouteToTP = false
+				r.Snapshots[r.View.Revision] = snap
+			}
 		}
 		r.CreatedAt = old.CreatedAt
 		if r.CreatedAt == "" {

@@ -111,6 +111,7 @@ func (s Service) refreshAccessLocked(ctx context.Context, t Task) (OpenShellAcce
 			stored := state.Requests[chunk.ID]
 			if stored == nil {
 				stored = &accessStoredRequest{View: AccessView{ID: chunk.ID, TaskID: t.ID, Kind: "network", Scope: "sandbox"}, Snapshots: map[string]accessStoredSnapshot{}}
+				stored.RouteFirstRevision = true
 				state.Requests[chunk.ID] = stored
 			}
 			if stored.View.Kind != "network" {
@@ -158,8 +159,9 @@ func (s Service) refreshAccessLocked(ctx context.Context, t Task) (OpenShellAcce
 			} else {
 				stored.Snapshots[revision] = accessStoredSnapshot{
 					Snapshot: snapshot, ReviewToken: chunk.ReviewToken, OriginConversationID: t.Session.ConversationID,
-					RouteToTP: chunk.Status == "pending" && stored.Winner == "",
+					RouteToTP: chunk.Status == "pending" && stored.Winner == "" && (stored.RouteFirstRevision || len(stored.Snapshots) > 0),
 				}
+				stored.RouteFirstRevision = false
 			}
 			stored.View.Snapshot = &snapshot
 			stored.View.Revision = revision
@@ -782,13 +784,19 @@ func (s Service) ReconcileAccessOutboxes(ctx context.Context) error {
 	}
 	var failures []error
 	for _, file := range files {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		id := strings.TrimSuffix(filepath.Base(file), ".json")
 		if !validID(id) {
 			continue
 		}
-		state, err := s.Store.accessState(id)
+		state, err := s.Store.accessOutboxState(id)
 		if err != nil {
 			failures = append(failures, err)
+			continue
+		}
+		if state == nil {
 			continue
 		}
 		t, failure := s.authorizedAccessTask(id)
@@ -799,7 +807,7 @@ func (s Service) ReconcileAccessOutboxes(ctx context.Context) error {
 		// SyncRunningAccess covers active tasks. Idle release may have
 		// stopped a task before its TP was configured or came online.
 		if t.Status != "running" && t.Status != "starting" && usableAccessTask(t) == nil {
-			if err := s.retryRetainedReviews(ctx, t, state); err != nil {
+			if err := s.retryRetainedReviews(ctx, t, *state); err != nil {
 				failures = append(failures, err)
 			}
 		}

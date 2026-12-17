@@ -19,6 +19,8 @@ type Store struct {
 	Home string
 	lock *os.File
 	mu   sync.Mutex
+	// Under withLock, cache only digests of validated, idle access ledgers.
+	idleAccess map[string][32]byte
 }
 type record struct {
 	Version int `json:"version"`
