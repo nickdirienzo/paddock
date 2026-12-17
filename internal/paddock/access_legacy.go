@@ -219,7 +219,17 @@ func (s *Store) mergeModernAccess(old []AccessRequest, taskID, status string) ([
 			if previous.ID != "" && (previous.TaskID != id || previous.Sandbox != r.View.Target.SandboxName) {
 				return nil, fmt.Errorf("access ID belongs to conflicting task or sandbox identities")
 			}
-			byID[rid] = legacyAccessView(state, r, previous)
+			row := legacyAccessView(state, r, previous)
+			if r.View.Status == "pending" && r.Winner == "" && r.View.Snapshot != nil {
+				m, err := s.accessTPReceipt(r)
+				row.TPReviewStatus = m.Status
+				if err != nil {
+					row.TPReviewStatus = "receipt error"
+				} else if m.Status == "" {
+					row.TPReviewStatus = "waiting"
+				}
+			}
+			byID[rid] = row
 		}
 	}
 	return filterLegacyAccess(byID, status), nil

@@ -27,6 +27,18 @@ so use `open <path>` or other Mac tools directly. Supplying a task ID to host `p
 still reconnects to that task's existing agent.
 Other coordination commands run on the host, not through a sandbox escape.
 
+## OpenShell access review
+
+The host poller routes fresh proposals to the registered Team Principal, including
+tasks without parents. The sandbox message shortcut remains parent-only.
+Use `paddock access pending --json` on the host to see review delivery.
+TP checks the exact rule, revision and target against confirmed operator
+instructions. Reuse only explicit authorization that covers the full scope.
+For new or ambiguous access ask the operator once with a recommendation, risk
+and exact scope. A benign review grants nothing. Use the revision-bound
+commands in the review and reconcile uncertain outcomes. Wait for runtime
+reload confirmation before retrying blocked work.
+
 ## Find your context
 
 When `PADDOCK_TASK_ID` is set inside OpenShell, you already own a Paddock task.

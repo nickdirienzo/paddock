@@ -15,6 +15,7 @@ import (
 // AccessRequest is the legacy operator projection. Structured proposals,
 // decisions and notification metadata are stored only in access-v1 ledgers.
 type AccessRequest struct {
+	TPReviewStatus           string   `json:"tp_review_status,omitempty"`
 	InboxReviewable          bool     `json:"-"` // Last observed capability; decisions still require a fresh review.
 	InboxOperation           string   `json:"-"`
 	ReviewRevision           string   `json:"-"` // Exact modern revision for local inbox preferences.
@@ -130,23 +131,38 @@ func (s Service) SyncAccess(ctx context.Context, task Task) ([]AccessRequest, er
 	if response.Refresh.State != "fresh" {
 		return nil, fmt.Errorf("access inspection was not fresh")
 	}
-	pending := map[string]bool{}
+	pending := map[string]AccessView{}
 	for _, r := range response.Requests {
-		if r.Status == "pending" {
-			pending[r.ID] = true
+		if r.Status == "pending" && r.Receipt == nil {
+			pending[r.ID] = r
 		}
 	}
 	projected, err := s.Store.ListAccess(task.ID, "pending")
 	if err != nil {
 		return nil, err
 	}
+	var failures []error
 	out := []AccessRequest{}
 	for _, r := range projected {
-		if pending[r.ID] && r.NotifiedAt == "" {
+		v, ok := pending[r.ID]
+		if !ok || r.ReviewRevision != v.Revision {
+			continue
+		}
+		// Only contenders need the origin lease. The receipt is checked
+		// again at admission, independently of desktop/inbox preferences.
+		switch r.TPReviewStatus {
+		case "waiting", "pending":
+			if err := s.routeAccessReview(ctx, v); err != nil {
+				failures = append(failures, fmt.Errorf("TP review %s: %w", r.ID, err))
+			}
+		case "receipt error":
+			failures = append(failures, fmt.Errorf("invalid TP review receipt for %s", r.ID))
+		}
+		if r.NotifiedAt == "" {
 			out = append(out, r)
 		}
 	}
-	return out, nil
+	return out, errors.Join(failures...)
 }
 
 // Claim once before desktop delivery. A crash can suppress an informational
@@ -157,7 +173,7 @@ func (s *Store) claimAccessDesktop(taskID string, requests []AccessRequest) ([]A
 	err := s.updateAccessState(taskID, func(state *accessTaskState) error {
 		for _, request := range requests {
 			r := state.Requests[request.ID]
-			if r == nil || r.View.Status != "pending" || r.NotifiedAt != "" {
+			if r == nil || r.View.Status != "pending" || r.Winner != "" || r.View.Revision != request.ReviewRevision || r.NotifiedAt != "" {
 				continue
 			}
 			r.NotifiedAt = now()
@@ -182,7 +198,7 @@ func (s Service) SyncRunningAccess(ctx context.Context) error {
 		requests, err := s.SyncAccess(ctx, task)
 		if err != nil {
 			failures = append(failures, fmt.Errorf("task %s: %w", task.ID, err))
-			continue
+			// TP failures do not consume or suppress desktop candidates.
 		}
 		if len(requests) == 0 {
 			continue

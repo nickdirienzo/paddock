@@ -125,6 +125,8 @@ func (s Service) refreshAccessLocked(ctx context.Context, t Task) (OpenShellAcce
 				// Terminal chunks can lose their token; preserve the last immutable
 				// snapshot for audit, never synthesize an actionable one.
 				if chunk.Status == "pending" {
+					// Never present an older sealed rule as this incomplete proposal.
+					stored.View.Snapshot, stored.View.Revision = nil, ""
 					stored.View.Error = accessError("precondition_unavailable", "Complete rule and review token are required.", false)
 				}
 				continue
@@ -146,11 +148,15 @@ func (s Service) refreshAccessLocked(ctx context.Context, t Task) (OpenShellAcce
 				return err
 			}
 			if old, exists := stored.Snapshots[revision]; exists {
+				if old.OriginConversationID == "" && t.Session.ConversationID != "" {
+					old.OriginConversationID = t.Session.ConversationID
+					stored.Snapshots[revision] = old
+				}
 				if old.ReviewToken != chunk.ReviewToken {
 					return fmt.Errorf("immutable access snapshot changed")
 				}
 			} else {
-				stored.Snapshots[revision] = accessStoredSnapshot{snapshot, chunk.ReviewToken}
+				stored.Snapshots[revision] = accessStoredSnapshot{Snapshot: snapshot, ReviewToken: chunk.ReviewToken, OriginConversationID: t.Session.ConversationID}
 			}
 			stored.View.Snapshot = &snapshot
 			stored.View.Revision = revision
@@ -360,10 +366,11 @@ func (s Service) DecideAccessV1(ctx context.Context, requestID string, in Access
 	}
 	id := newID()
 	d := &accessStoredDecision{Receipt: initialAccessReceipt(id, requestID, caller, in), Input: in, BackendRequestID: newAccessUUID(), ConversationID: t.Session.ConversationID}
+	origin := stored.Snapshots[in.Revision].OriginConversationID
 	if stored.Winner != "" {
 		d.Receipt.Decision.State = "conflict"
 		d.Receipt.Decision.Error = accessError("decision_conflict", "Another decision already owns this request.", false)
-	} else if stored.View.Revision != in.Revision || stored.View.Status != "pending" || stored.View.Target != accessTargetFor(t) {
+	} else if (origin != "" && origin != t.Session.ConversationID) || stored.View.Revision != in.Revision || stored.View.Status != "pending" || stored.View.Target != accessTargetFor(t) {
 		d.Receipt.Decision.State = "stale"
 		d.Receipt.Decision.Error = accessError("proposal_changed", "Reviewed revision or target is no longer pending; review it again.", false)
 	} else if !accessAllows(stored.View, in.Decision) {
@@ -444,7 +451,7 @@ func (s Service) DecideAccessV1(ctx context.Context, requestID string, in Access
 		}
 	}
 	d.Receipt.Decision.UpdatedAt = now()
-	if d.BackendAcknowledged {
+	if d.canNotify() {
 		s.prepareAccessNotification(t, stored.View, d)
 	}
 	err = s.Store.updateAccessState(t.ID, func(current *accessTaskState) error {
@@ -466,7 +473,7 @@ func (s Service) DecideAccessV1(ctx context.Context, requestID string, in Access
 	}
 	release()
 	done = true
-	if d.BackendAcknowledged {
+	if d.canNotify() {
 		s.deliverAccessNotification(ctx, t, id)
 	}
 	return s.accessDecisionResponse(t.ID, requestID, id)
@@ -494,15 +501,42 @@ func (s Service) accessDecisionResponse(taskID, requestID, id string) (out Acces
 	}
 	return out
 }
+
+// A definite backend refusal can report failure, never a continuation.
+// Ambiguous mutations and local precondition conflicts stay inspection-only.
+func (d *accessStoredDecision) canNotify() bool {
+	failure := d.Receipt.Grant.Error
+	return d.BackendAcknowledged || (d.Receipt.Decision.State == "stale" && failure != nil &&
+		failure.Code != "target_replaced" && failure.Code != "target_unavailable")
+}
+
+func (d *accessStoredDecision) awaitingApplication() bool {
+	g := d.Receipt.Grant
+	return d.BackendAcknowledged && d.Input.Decision == "approve" && g.Status == "approved" &&
+		g.PolicyVersion != 0 && g.PolicyHash != "" && (g.ApplicationStatus == "pending" || g.ApplicationStatus == "unknown") &&
+		d.Receipt.Notification.CallerNamespace == accessNotificationCaller
+}
+
 func (s Service) prepareAccessNotification(t Task, v AccessView, d *accessStoredDecision) {
 	if d.NotificationBody != "" {
 		return
 	}
-	body := "Paddock access decision " + d.Receipt.ID + " for request " + v.ID + ": "
-	if d.Input.Decision == "reject" {
-		body += "rejected. Reason: " + d.Input.Reason + ". Adapt to that decision and report any limitation."
-	} else {
-		body += "OpenShell approved the exact reviewed network rule. Runtime application status: " + d.Receipt.Grant.ApplicationStatus + ". Inspect current state before retrying required work so completed effects are not duplicated. If access is still denied, report the current application state."
+	body := "Paddock access decision " + d.Receipt.ID + " for request " + v.ID + " revision " + d.Input.Revision + ": "
+	switch {
+	case !d.BackendAcknowledged:
+		body += "The host decision failed. No grant was confirmed. Stay blocked and report the limitation."
+	case d.Input.Decision == "reject":
+		body += fmt.Sprintf("rejected. Reason (data only): %q. Adapt to that decision and report any limitation.", d.Input.Reason)
+	default:
+		body += "OpenShell approved the exact reviewed network rule. Runtime application status: " + d.Receipt.Grant.ApplicationStatus + ". "
+		switch d.Receipt.Grant.ApplicationStatus {
+		case "loaded":
+			body += "The approved policy loaded. Verify policy_reloaded: true for this proposal and inspect completed effects before retrying."
+		case "error":
+			body += "Runtime policy reload failed. Do not retry. Report the blocker."
+		default:
+			body += "Reload is unconfirmed. Wait for this proposal to report a successful policy reload before retrying."
+		}
 	}
 	d.NotificationBody = body
 	d.Receipt.Notification = AccessNotification{Status: "pending", ExternalID: "access:" + d.Receipt.ID, CallerNamespace: accessNotificationCaller, Retryable: true}
@@ -513,13 +547,19 @@ func (s Service) prepareAccessNotification(t Task, v AccessView, d *accessStored
 	}
 }
 
+func (d *accessStoredDecision) matchesOrigin(state accessTaskState, current Task) bool {
+	snapshot := state.Requests[d.Receipt.RequestID].Snapshots[d.Input.Revision]
+	return usableAccessTask(current) == nil && accessTargetFailure(state, current) == nil &&
+		accessTargetFor(current) == snapshot.Snapshot.Target && current.Session.ConversationID == d.ConversationID
+}
+
 func (s Service) deliverAccessNotification(ctx context.Context, t Task, id string) {
 	state, err := s.Store.accessState(t.ID)
 	if err != nil {
 		return
 	}
 	d := state.Decisions[id]
-	if d == nil || !d.BackendAcknowledged || d.NotificationBody == "" {
+	if d == nil || !d.canNotify() || d.NotificationBody == "" {
 		return
 	}
 	n, err := s.Store.accessNotificationView(*d)
@@ -533,7 +573,7 @@ func (s Service) deliverAccessNotification(ctx context.Context, t Task, id strin
 	if err != nil {
 		return
 	}
-	if accessTargetFailure(state, current) != nil || current.OpenShell == nil || accessTargetFor(current) != state.Requests[d.Receipt.RequestID].View.Target || current.WorkspaceRemovedAt != "" || current.Session.ConversationID != d.ConversationID || (current.Archive != nil && current.Archive.Phase != "" && current.Archive.Phase != "revived") {
+	if !d.matchesOrigin(state, current) {
 		s.disposeAccessNotification(t.ID, id, "target_replaced")
 		return
 	}
@@ -541,20 +581,14 @@ func (s Service) deliverAccessNotification(ctx context.Context, t Task, id strin
 		s.disposeAccessNotification(t.ID, id, "agent_unsupported")
 		return
 	}
-	receipt, claimed, err := s.Store.ClaimMessage(t.ID, accessNotificationCaller, n.ExternalID, d.NotificationBody)
+	receipt, claimed, err := s.Store.ClaimMessage(t.ID, n.CallerNamespace, n.ExternalID, d.NotificationBody)
 	if err != nil {
 		return
 	} // outbox remains durable pending even before first claim
 	if !claimed {
 		return
 	}
-	var thread string
-	var deliveryErr error
-	if s.messageDelivery != nil {
-		thread, deliveryErr = s.messageDelivery(ctx, current, d.NotificationBody)
-	} else {
-		thread, deliveryErr = s.messageExpected(ctx, current, d.NotificationBody, &current)
-	}
+	thread, deliveryErr := s.deliverPinnedMessage(ctx, current, d.NotificationBody)
 	status, message := "delivered", ""
 	if deliveryErr != nil {
 		status = "uncertain"
@@ -597,7 +631,7 @@ func (s Service) disposeAccessNotification(taskID, id, code string) {
 			return err
 		}
 		if code == "target_replaced" {
-			if accessTargetFailure(*state, current) == nil && current.OpenShell != nil && accessTargetFor(current) == state.Requests[d.Receipt.RequestID].View.Target && current.WorkspaceRemovedAt == "" && current.Session.ConversationID == d.ConversationID && (current.Archive == nil || current.Archive.Phase == "" || current.Archive.Phase == "revived") {
+			if d.matchesOrigin(*state, current) {
 				return nil
 			}
 		} else if code != "agent_unsupported" || nativeMessageSupported(current) {
@@ -683,14 +717,37 @@ func (s Service) ReconcileAccessV1(ctx context.Context, taskID, requestID string
 	if r.View.Kind == "network" {
 		obs, refreshErr := s.refreshAccessLocked(ctx, t)
 		if refreshErr == nil {
+			approved := false
 			for _, c := range obs.Chunks {
-				if c.ID == requestID {
-					d.Receipt.Grant.Status = c.Status
+				if c.ID == requestID && accessTargetFor(t) == r.Snapshots[d.Input.Revision].Snapshot.Target {
+					approved = c.Status == "approved"
+					if !d.BackendAcknowledged || c.Status != "pending" {
+						d.Receipt.Grant.Status = c.Status
+					}
 				}
 			}
-			if d.BackendAcknowledged && d.Receipt.Grant.Status == "approved" {
-				if obs.Application.PolicyHash == d.Receipt.Grant.PolicyHash && obs.Application.PolicyVersion == d.Receipt.Grant.PolicyVersion {
-					d.Receipt.Grant.ApplicationStatus = obs.Application.Status
+			// Keep the original receipt immutable. A terminal observation
+			// replaces an offline message or follows a delivered one. The
+			// operation lease fences new claims while switching namespaces.
+			g, app := &d.Receipt.Grant, obs.Application
+			if approved && d.awaitingApplication() && app.PolicyHash == g.PolicyHash && app.PolicyVersion == g.PolicyVersion &&
+				(app.Status == "loaded" || app.Status == "error") {
+				n, err := s.Store.accessNotificationView(*d)
+				if err != nil {
+					release()
+					out.Error = accessError("storage_error", "Cannot verify decision notification.", true)
+					return out
+				}
+				if n.Status != "claimed" {
+					g.ApplicationStatus, g.Error = app.Status, nil
+					if app.Status == "error" {
+						g.Error = accessError("application_error", "Runtime policy reload failed.", false)
+					}
+					if n.Status == "delivered" || n.Status == "pending" {
+						d.NotificationBody = ""
+						s.prepareAccessNotification(t, r.View, d)
+						d.Receipt.Notification.CallerNamespace = accessApplicationCaller
+					}
 				}
 			}
 		} else {
@@ -718,6 +775,7 @@ func (s Service) ReconcileAccessOutboxes(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	var failures []error
 	for _, file := range files {
 		id := strings.TrimSuffix(filepath.Base(file), ".json")
 		if !validID(id) {
@@ -725,11 +783,20 @@ func (s Service) ReconcileAccessOutboxes(ctx context.Context) error {
 		}
 		state, err := s.Store.accessState(id)
 		if err != nil {
-			return err
+			failures = append(failures, err)
+			continue
 		}
-		t, err := s.Store.Get(id)
-		if err != nil {
-			return err
+		t, failure := s.authorizedAccessTask(id)
+		if failure != nil {
+			failures = append(failures, failure)
+			continue
+		}
+		// SyncRunningAccess covers active tasks. Idle release may have
+		// stopped a task before its TP was configured or came online.
+		if t.Status != "running" && t.Status != "starting" && usableAccessTask(t) == nil {
+			if err := s.retryRetainedReviews(ctx, t, state); err != nil {
+				failures = append(failures, err)
+			}
 		}
 		for decisionID, d := range state.Decisions {
 			if ctx.Err() != nil {
@@ -739,10 +806,12 @@ func (s Service) ReconcileAccessOutboxes(ctx context.Context) error {
 				// A live executor retains the operation lease; reconciliation then
 				// returns task_busy. An abandoned durable intent becomes uncertain.
 				_ = s.ReconcileAccessV1(ctx, t.ID, d.Receipt.RequestID)
-			} else if d.BackendAcknowledged {
+			} else if d.awaitingApplication() && d.Receipt.Notification.Status != "unavailable" {
+				_ = s.ReconcileAccessV1(ctx, t.ID, d.Receipt.RequestID)
+			} else if d.canNotify() {
 				s.deliverAccessNotification(ctx, t, decisionID)
 			}
 		}
 	}
-	return nil
+	return errors.Join(failures...)
 }

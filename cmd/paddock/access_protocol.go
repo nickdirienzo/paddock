@@ -7,13 +7,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/nickdirienzo/paddock/internal/paddock"
 )
 
 func runAccessV1(args []string, out io.Writer) error {
 	command := args[0]
-	flags := map[string]string{"list": "task status refresh json", "show": "task refresh json", "decide": "task decision-file json", "reconcile": "task json"}[command]
+	flags := map[string]string{"approve": "task revision reason json", "reject": "task revision reason json", "list": "task status refresh json", "show": "task refresh json", "decide": "task decision-file json", "reconcile": "task json"}[command]
 	opts, pos, err := parse(args[1:], flags)
 	fail := func(e error, task, request string) error {
 		var wire *paddock.AccessError
@@ -37,7 +38,20 @@ func runAccessV1(args []string, out io.Writer) error {
 		return fail(fmt.Errorf("access %s requires --task with a full task ID", command), "", "")
 	}
 	var input paddock.AccessDecisionInput
-	if command == "decide" {
+	if command == "approve" || command == "reject" {
+		if opts["revision"] == "" || strings.TrimSpace(opts["reason"]) == "" {
+			return fail(fmt.Errorf("reviewed decisions require --revision and --reason"), opts["task"], pos[0])
+		}
+		caller, err := paddock.LocalCaller()
+		if err != nil {
+			return fail(err, opts["task"], pos[0])
+		}
+		input = paddock.AccessDecisionInput{
+			ProtocolVersion: 1, TaskID: opts["task"], Revision: opts["revision"], Decision: command, Reason: opts["reason"],
+			Actor:      paddock.AccessActor{Source: "local-operator", UserID: caller},
+			ExternalID: "review:" + opts["task"] + "/" + pos[0] + "/" + opts["revision"],
+		}
+	} else if command == "decide" {
 		if opts["decision-file"] == "" {
 			return fail(fmt.Errorf("access decide requires --decision-file"), opts["task"], pos[0])
 		}
@@ -93,9 +107,9 @@ func runAccessV1(args []string, out io.Writer) error {
 		if response.Error != nil {
 			return response.Error
 		}
-	case "decide", "reconcile":
+	case "decide", "reconcile", "approve", "reject":
 		var response paddock.AccessDecisionResponse
-		if command == "decide" {
+		if command != "reconcile" {
 			response = service.DecideAccessV1(ctx, pos[0], input)
 		} else {
 			response = service.ReconcileAccessV1(ctx, opts["task"], pos[0])
