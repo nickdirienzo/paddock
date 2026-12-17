@@ -38,6 +38,9 @@ type accessStoredRequest struct {
 	DesktopNotificationError string                          `json:"desktop_notification_error,omitempty"`
 }
 type accessStoredSnapshot struct {
+	// Only newly observed pending revisions opt in. An absent field on an
+	// existing ledger is an inbox-only baseline, never a missing receipt.
+	RouteToTP            bool           `json:"route_to_tp,omitempty"`
 	TPBodyHash           string         `json:"tp_body_hash,omitempty"`
 	TP                   *accessTPRoute `json:"tp,omitempty"`
 	OriginConversationID string         `json:"origin_conversation_id,omitempty"`
@@ -45,6 +48,7 @@ type accessStoredSnapshot struct {
 	ReviewToken          string         `json:"review_token"`
 }
 type accessStoredDecision struct {
+	TrackApplication    bool                `json:"track_application,omitempty"`
 	Receipt             AccessReceipt       `json:"receipt"`
 	Input               AccessDecisionInput `json:"input"`
 	BackendRequestID    string              `json:"backend_request_id"`
@@ -270,7 +274,7 @@ func (s Service) noPendingAccessDecisions(taskID string) error {
 		if d.Receipt.Decision.State == "claimed" || d.Receipt.Decision.State == "applying" || d.Receipt.Decision.State == "uncertain" {
 			return fmt.Errorf("pending or uncertain access decision")
 		}
-		if d.awaitingApplication() && d.Receipt.Notification.Status == "delivered" && d.Receipt.Grant.ApplicationStatus == "pending" {
+		if d.TrackApplication && d.awaitingApplication() && d.Receipt.Notification.Status == "delivered" && d.Receipt.Grant.ApplicationStatus == "pending" {
 			return fmt.Errorf("pending access policy reload")
 		}
 		switch d.Receipt.Notification.Status {

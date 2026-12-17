@@ -166,6 +166,9 @@ func (s Service) claimAccessReview(v AccessView, tp Task) (MessageReceipt, bool,
 		return MessageReceipt{}, false, nil
 	}
 	snapshot := r.Snapshots[v.Revision]
+	if !snapshot.RouteToTP {
+		return MessageReceipt{}, false, nil
+	}
 	if snapshot.OriginConversationID != "" && snapshot.OriginConversationID != t.Session.ConversationID {
 		return MessageReceipt{}, false, ErrMessageTargetChanged
 	}
@@ -201,7 +204,7 @@ func (s Service) deliverPinnedMessage(ctx context.Context, t Task, body string) 
 
 func (s Service) retryRetainedReviews(ctx context.Context, t Task, state accessTaskState) error {
 	for _, r := range state.Requests {
-		if r.Winner != "" || (r.View.Status != "pending" && r.View.Status != "unknown") || r.View.Target != accessTargetFor(t) {
+		if !r.Snapshots[r.View.Revision].RouteToTP || r.Winner != "" || (r.View.Status != "pending" && r.View.Status != "unknown") || r.View.Target != accessTargetFor(t) {
 			continue
 		}
 		m, err := s.Store.accessTPReceipt(r)

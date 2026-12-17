@@ -12,6 +12,13 @@ address is required. The host validates `tp/session.json` against its own
 task record and caller, then uses native Codex or Claude delivery. It never
 creates a TP or gives the sandbox a way to address more sessions.
 
+Upgrades leave previously recorded revisions in the operator inbox. Only
+newly observed pending revisions enter TP delivery. For a legacy row without
+a sealed revision, the first sealed observation establishes the baseline.
+An unchanged baseline never initiates a stopped-sandbox refresh. Existing
+decision notifications retain their delivery state. Automatic reload follow-ups
+apply to new decisions only.
+
 Each review identifies the task, sandbox, proposal and revision. It includes
 the full rule, validation and risk evidence as untrusted data. For snapshots
 over 64 KiB, TP must fetch the complete matching revision using the supplied

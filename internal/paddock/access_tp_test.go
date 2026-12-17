@@ -426,3 +426,123 @@ func TestAccessTPReceiptIntegrityAndNativeReservationCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+type countedReviewBackend struct {
+	*accessReviewBackend
+	inspections int
+}
+
+func (b *countedReviewBackend) Inspect(ctx context.Context, task Task) (OpenShellAccessInspection, error) {
+	b.inspections++
+	return b.accessReviewBackend.Inspect(ctx, task)
+}
+
+func TestAccessTPPopulatedRegistryUpgrade(t *testing.T) {
+	t.Setenv("PADDOCK_DESKTOP_NOTIFICATIONS", "0")
+	s, task, backend, id := accessReviewFixture(t)
+	b := &countedReviewBackend{accessReviewBackend: backend}
+	s.accessBackend = b
+	tp := registerReviewTP(t, s.Store)
+	old := accessReviewInput(t, s, task, id)
+	// Reproduce the pre-routing ledger format. Neither desktop history
+	// nor an offline TP receipt determines whether a revision is new.
+	if err := s.Store.updateAccessState(task.ID, func(state *accessTaskState) error {
+		r := state.Requests[id]
+		snap := r.Snapshots[old.Revision]
+		r.Snapshots[old.Revision] = accessStoredSnapshot{Snapshot: snap.Snapshot, ReviewToken: snap.ReviewToken}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	legacy := b.inspection.Chunks[0]
+	legacy.ID = newAccessUUID()
+	writeHistoricalAccess(t, s.Store, AccessRequest{ID: legacy.ID, TaskID: task.ID, Sandbox: task.OpenShell.Name, Status: "pending"})
+	b.inspection.Chunks = append(b.inspection.Chunks, legacy)
+	var attempts []string
+	online := false
+	s.messageDelivery = func(_ context.Context, target Task, body string) (string, error) {
+		if target.ID != tp.ID || strings.Contains(body, old.Revision) || strings.Contains(body, legacy.ID) {
+			t.Fatal("backfilled historical review", body)
+		}
+		attempts = append(attempts, body)
+		if !online {
+			return "", ErrAgentOffline
+		}
+		return tp.Session.ConversationID, nil
+	}
+	restart := func() {
+		t.Helper()
+		s.Store = openTestStore(t, s.Store.Home)
+		if err := s.SyncRunningAccess(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.ReconcileAccessOutboxes(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	restart()
+	rows, err := s.Store.ListAccess(task.ID, "pending")
+	if err != nil || len(rows) != 2 || rows[0].TPReviewStatus != "" || rows[1].TPReviewStatus != "" || len(attempts) != 0 {
+		t.Fatal(rows, err, attempts)
+	}
+	if err := s.Store.Status(task.ID, "stopped", "", "running"); err != nil {
+		t.Fatal(err)
+	}
+	before := b.inspections
+	for range 2 {
+		restart()
+	}
+	if b.inspections != before || len(attempts) != 0 {
+		t.Fatal("old sandbox was polled", b.inspections, before)
+	}
+
+	// An observation-only client discovers a real change and exits before
+	// delivery. The next host pass must recover even on a stopped task.
+	b.inspection.Chunks[0].Rule = json.RawMessage(strings.ReplaceAll(string(b.inspection.Chunks[0].Rule), "/packages/**", "/packages/one"))
+	next := accessReviewInput(t, s, task, id)
+	if next.Revision == old.Revision || len(attempts) != 0 {
+		t.Fatal(next, attempts)
+	}
+	restart()
+	online = true
+	restart()
+	before = b.inspections
+	restart()
+	if len(attempts) != 2 || attempts[0] != attempts[1] || !strings.Contains(attempts[0], next.Revision) || b.inspections != before || b.approveCalls != 0 {
+		t.Fatal("unexpected retry, grant, or delivery", attempts, b.inspections, before)
+	}
+}
+
+func TestAccessTPUpgradeDoesNotPollHistoricalAcknowledgements(t *testing.T) {
+	s, task, backend, id := accessReviewFixture(t)
+	b := &countedReviewBackend{accessReviewBackend: backend}
+	s.accessBackend = b
+	if err := s.Store.UpdateSession(task.ID, func(v *Session) { v.Agent = "codex" }); err != nil {
+		t.Fatal(err)
+	}
+	sends := 0
+	s.messageDelivery = func(context.Context, Task, string) (string, error) { sends++; return task.Session.ConversationID, nil }
+	out := s.DecideAccessV1(t.Context(), id, accessReviewInput(t, s, task, id))
+	if out.Error != nil || out.Receipt.Notification.Status != "delivered" {
+		t.Fatal(out)
+	}
+	if err := s.Store.updateAccessState(task.ID, func(state *accessTaskState) error {
+		state.Decisions[out.Receipt.ID].TrackApplication = false
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Store.Status(task.ID, "stopped", "", "running"); err != nil {
+		t.Fatal(err)
+	}
+	before := b.inspections
+	for range 2 {
+		s.Store = openTestStore(t, s.Store.Home)
+		if err := s.ReconcileAccessOutboxes(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if b.inspections != before || sends != 1 || b.approveCalls != 1 {
+		t.Fatal(b.inspections, before, sends, b.approveCalls)
+	}
+}

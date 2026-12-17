@@ -156,7 +156,10 @@ func (s Service) refreshAccessLocked(ctx context.Context, t Task) (OpenShellAcce
 					return fmt.Errorf("immutable access snapshot changed")
 				}
 			} else {
-				stored.Snapshots[revision] = accessStoredSnapshot{Snapshot: snapshot, ReviewToken: chunk.ReviewToken, OriginConversationID: t.Session.ConversationID}
+				stored.Snapshots[revision] = accessStoredSnapshot{
+					Snapshot: snapshot, ReviewToken: chunk.ReviewToken, OriginConversationID: t.Session.ConversationID,
+					RouteToTP: chunk.Status == "pending" && stored.Winner == "",
+				}
 			}
 			stored.View.Snapshot = &snapshot
 			stored.View.Revision = revision
@@ -453,6 +456,8 @@ func (s Service) DecideAccessV1(ctx context.Context, requestID string, in Access
 	d.Receipt.Decision.UpdatedAt = now()
 	if d.canNotify() {
 		s.prepareAccessNotification(t, stored.View, d)
+		// Older acknowledgements did not request a second notification.
+		d.TrackApplication = d.awaitingApplication()
 	}
 	err = s.Store.updateAccessState(t.ID, func(current *accessTaskState) error {
 		current.Decisions[id] = d
@@ -743,7 +748,7 @@ func (s Service) ReconcileAccessV1(ctx context.Context, taskID, requestID string
 					if app.Status == "error" {
 						g.Error = accessError("application_error", "Runtime policy reload failed.", false)
 					}
-					if n.Status == "delivered" || n.Status == "pending" {
+					if d.TrackApplication && (n.Status == "delivered" || n.Status == "pending") {
 						d.NotificationBody = ""
 						s.prepareAccessNotification(t, r.View, d)
 						d.Receipt.Notification.CallerNamespace = accessApplicationCaller
@@ -806,7 +811,7 @@ func (s Service) ReconcileAccessOutboxes(ctx context.Context) error {
 				// A live executor retains the operation lease; reconciliation then
 				// returns task_busy. An abandoned durable intent becomes uncertain.
 				_ = s.ReconcileAccessV1(ctx, t.ID, d.Receipt.RequestID)
-			} else if d.awaitingApplication() && d.Receipt.Notification.Status != "unavailable" {
+			} else if d.TrackApplication && d.awaitingApplication() && d.Receipt.Notification.Status != "unavailable" {
 				_ = s.ReconcileAccessV1(ctx, t.ID, d.Receipt.RequestID)
 			} else if d.canNotify() {
 				s.deliverAccessNotification(ctx, t, decisionID)
