@@ -48,7 +48,7 @@ func TestMCPTrustScopedPinnedAndRevocable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	set, err := loadTrustedMCPs(s.Home, common)
+	set, err := loadTrustedMCPs(s.Home, common, nil)
 	if err != nil || len(set.names) != 1 || set.names[0] != "observe" {
 		t.Fatalf("%+v %v", set, err)
 	}
@@ -61,7 +61,7 @@ func TestMCPTrustScopedPinnedAndRevocable(t *testing.T) {
 	if err = set.authorize(s.Home, common, "observe"); err != nil {
 		t.Fatal(err)
 	}
-	if other, err := loadTrustedMCPs(s.Home, "another-repository"); err != nil || len(other.names) != 0 {
+	if other, err := loadTrustedMCPs(s.Home, "another-repository", nil); err != nil || len(other.names) != 0 {
 		t.Fatal("trust leaked across repositories")
 	}
 	linked := filepath.Join(t.TempDir(), "linked")
@@ -69,7 +69,7 @@ func TestMCPTrustScopedPinnedAndRevocable(t *testing.T) {
 	if _, err = s.SetRepoMCPTrust(ctx, linked, []string{"metabase"}, true); err != nil {
 		t.Fatal(err)
 	}
-	set, err = loadTrustedMCPs(s.Home, common)
+	set, err = loadTrustedMCPs(s.Home, common, nil)
 	if err != nil || len(set.names) != 2 {
 		t.Fatalf("linked worktree lost grants: %v", err)
 	}
@@ -95,7 +95,7 @@ func TestMCPTrustScopedPinnedAndRevocable(t *testing.T) {
 	if err = os.WriteFile(configPath, config, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = loadTrustedMCPs(s.Home, common); err == nil {
+	if _, err = loadTrustedMCPs(s.Home, common, nil); err == nil {
 		t.Fatal("changed endpoint retained trust")
 	}
 	if _, err = s.SetRepoMCPTrust(ctx, "project", []string{"metabase"}, true); err != nil {
@@ -104,13 +104,13 @@ func TestMCPTrustScopedPinnedAndRevocable(t *testing.T) {
 	if _, err = s.SetRepoTrust(ctx, "project", false); err != nil {
 		t.Fatal(err)
 	}
-	if set, err = loadTrustedMCPs(s.Home, common); err != nil || len(set.names) != 0 {
+	if set, err = loadTrustedMCPs(s.Home, common, nil); err != nil || len(set.names) != 0 {
 		t.Fatal("project untrust retained MCP access", err)
 	}
 	if _, err = s.SetRepoTrust(ctx, "project", true); err != nil {
 		t.Fatal(err)
 	}
-	if set, err = loadTrustedMCPs(s.Home, common); err != nil || len(set.names) != 0 {
+	if set, err = loadTrustedMCPs(s.Home, common, nil); err != nil || len(set.names) != 0 {
 		t.Fatal("project trust silently restored revoked MCP grants", err)
 	}
 }
@@ -121,7 +121,7 @@ func TestMCPTrustUsesPinnedCodexWithMinimalBackgroundPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	set, err := loadTrustedMCPs(s.Home, common)
+	set, err := loadTrustedMCPs(s.Home, common, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestMCPBrokerOnlyForwardsTrustedMCPMethodsAndCatalogTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	set, err := loadTrustedMCPs(s.Home, common)
+	set, err := loadTrustedMCPs(s.Home, common, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,5 +224,117 @@ func TestMCPBrokerOnlyForwardsTrustedMCPMethodsAndCatalogTools(t *testing.T) {
 	encoded, _ := json.Marshal(response)
 	if !strings.Contains(string(encoded), `"error"`) || len(native.calls) != before {
 		t.Fatal("revoked broker reached upstream")
+	}
+}
+
+func TestLauncherMCPAllowlist(t *testing.T) {
+	s, _, _ := mcpTrustFixture(t)
+	ctx := context.Background()
+	common, err := s.SetRepoMCPTrust(ctx, "project", []string{"observe", "metabase"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		list []string
+		want string
+	}{
+		{"inherit", nil, "metabase,observe"},
+		{"none", []string{}, ""},
+		{"triage", []string{"observe", "missing"}, "observe"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := s.SetLauncherConfig(tc.name, LauncherConfig{Runtime: "openshell", MCPAllowlist: tc.list}); err != nil {
+				t.Fatal(err)
+			}
+			opts := RunOptions{Launcher: tc.name}
+			if err := (Service{Store: s}).resolveLauncher(&opts); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := json.Marshal(Task{CommonDir: common, Launcher: &opts.launcher})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var task Task
+			if err = json.Unmarshal(raw, &task); err != nil {
+				t.Fatal(err)
+			}
+			set, err := loadTaskMCPs(s.Home, task)
+			if err != nil || strings.Join(set.names, ",") != tc.want || len(set.grants) != len(set.names) {
+				t.Fatalf("got %v: %v", set.names, err)
+			}
+			if tc.name != "triage" {
+				return
+			}
+			native := &fakeMCPNative{}
+			broker := mcpBroker{storeHome: s.Home, commonDir: common, set: set, native: native}
+			for _, method := range []string{"tools/list", "tools/call", "resources/read"} {
+				reply := broker.dispatch(ctx, "metabase", mcpRequest{JSONRPC: "2.0", Method: method})
+				denied, ok := reply.(map[string]any)["error"].(map[string]any)
+				if !ok || denied["code"] != -32001 || len(native.calls) != 0 {
+					t.Fatal("excluded server reached the host")
+				}
+			}
+			if err = set.authorize(s.Home, common, "observe"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = s.SetRepoMCPTrust(ctx, "project", []string{"observe"}, false); err != nil {
+				t.Fatal(err)
+			}
+			if err = set.authorize(s.Home, common, "observe"); err == nil {
+				t.Fatal("revoked grant remained available")
+			}
+		})
+	}
+}
+
+func TestLauncherMCPRestrictions(t *testing.T) {
+	for _, invalid := range []LauncherConfig{
+		{Runtime: "host", MCPAllowlist: []string{}},
+		{MCPAllowlist: []string{"*"}},
+		{MCPAllowlist: []string{"observe", "observe"}},
+	} {
+		if invalid.validate() == nil {
+			t.Fatalf("accepted %+v", invalid)
+		}
+	}
+	parent := Task{Launcher: &LauncherConfig{Runtime: "openshell", MCPAllowlist: []string{"observe"}}}
+	for _, list := range [][]string{nil, {"metabase"}, {"observe", "metabase"}} {
+		if parent.checkChildMCPs(LauncherConfig{Runtime: "openshell", MCPAllowlist: list}) == nil {
+			t.Fatal("child widened permissions")
+		}
+	}
+	if err := parent.checkChildMCPs(LauncherConfig{Runtime: "openshell", MCPAllowlist: []string{}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLauncherMCPRechecksOnlyItsTrustScope(t *testing.T) {
+	s, _, host := mcpTrustFixture(t)
+	common, err := s.SetRepoMCPTrust(context.Background(), "project", []string{"observe", "metabase"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := loadTaskMCPs(s.Home, Task{CommonDir: common})
+	if err != nil {
+		t.Fatal(err)
+	}
+	triage, err := loadTaskMCPs(s.Home, Task{CommonDir: common, Launcher: &LauncherConfig{MCPAllowlist: []string{"observe"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(host, "config.toml")
+	config, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(strings.ReplaceAll(string(config), "metabase.tailnet.ts.net", "changed.example")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := all.authorize(s.Home, common, "observe"); err == nil {
+		t.Fatal("unrestricted bridge ignored changed pin")
+	}
+	if err := triage.authorize(s.Home, common, "observe"); err != nil {
+		t.Fatal(err)
 	}
 }

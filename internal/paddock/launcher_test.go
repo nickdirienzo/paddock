@@ -3,6 +3,7 @@ package paddock
 import (
 	"context"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -179,7 +180,7 @@ esac`))
 	if err == nil || task.ID == "" {
 		t.Fatal("fixture should fail after recording the host task", task, err)
 	}
-	if task.RuntimeName() != "host" || task.Session.Agent != "claude" || task.Provenance.Identity != "me" || task.Provenance.Launcher != "local" || task.Launcher == nil || *task.Launcher != c {
+	if task.RuntimeName() != "host" || task.Session.Agent != "claude" || task.Provenance.Identity != "me" || task.Provenance.Launcher != "local" || task.Launcher == nil || !reflect.DeepEqual(*task.Launcher, c) {
 		t.Fatalf("incorrect host mapping: %+v", task)
 	}
 	if err = store.SetLauncherConfig("local", LauncherConfig{Runtime: "openshell"}); err != nil {
@@ -210,4 +211,23 @@ esac`))
 		t.Fatal("ignored disabled repository identity", err)
 	}
 
+}
+
+func TestMCPRestrictedLaunchRejectsLegacyPoller(t *testing.T) {
+	store := openTestStore(t, t.TempDir())
+	if err := store.SetLauncherConfig("triage", LauncherConfig{Runtime: "openshell", MCPAllowlist: []string{"observe"}}); err != nil {
+		t.Fatal(err)
+	}
+	lock, ok, err := store.pollerLock("", false)
+	if err != nil || !ok {
+		t.Fatalf("poller fixture lock: %v", err)
+	}
+	defer releasePollerLock(lock)
+	if err := writeJSONAtomic(store.pollerFile(".json"), GitHubPollerStatus{RuntimeVersion: 16}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = (Service{Store: store}).Run(context.Background(), RunOptions{Repo: repoFixture(t), Launcher: "triage", Prompt: "triage"})
+	if err == nil || !strings.Contains(err.Error(), "MCP allowlist") {
+		t.Fatalf("missing upgrade warning: %v", err)
+	}
 }

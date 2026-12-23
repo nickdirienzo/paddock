@@ -315,11 +315,19 @@ func (b mcpBroker) dispatch(ctx context.Context, name string, request mcpRequest
 	return map[string]any{"jsonrpc": "2.0", "id": request.ID, "result": result}
 }
 
+func loadTaskMCPs(home string, task Task) (trustedMCPSet, error) {
+	var allowlist []string
+	if task.Launcher != nil {
+		allowlist = task.Launcher.MCPAllowlist
+	}
+	return loadTrustedMCPs(home, task.CommonDir, allowlist)
+}
+
 // startTrustedMCPBridge owns both sides for exactly one supervisor lifetime.
 // All outbound MCP traffic and OAuth refresh remain on the host; the workload
 // can address only its repository's explicitly selected MCP server names.
 func startTrustedMCPBridge(store *Store, task Task) (func(), []string, error) {
-	set, err := loadTrustedMCPs(store.Home, task.CommonDir)
+	set, err := loadTaskMCPs(store.Home, task)
 	if err != nil {
 		return nil, nil, err
 	}
