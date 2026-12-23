@@ -155,15 +155,16 @@ func (s *Store) SetRepoMCPTrust(ctx context.Context, nameOrPath string, names []
 }
 
 type trustedMCPSet struct {
-	home   string
-	binary string
-	grants map[string]MCPTrust
-	config hostMCPConfig
-	names  []string
+	allowlist []string
+	home      string
+	binary    string
+	grants    map[string]MCPTrust
+	config    hostMCPConfig
+	names     []string
 }
 
-func loadTrustedMCPs(home, commonDir string) (trustedMCPSet, error) {
-	var set trustedMCPSet
+func loadTrustedMCPs(home, commonDir string, allowlist []string) (trustedMCPSet, error) {
+	set := trustedMCPSet{allowlist: slices.Clone(allowlist)}
 	data, err := readRepoConfig(home)
 	if err != nil {
 		return set, err
@@ -171,8 +172,14 @@ func loadTrustedMCPs(home, commonDir string) (trustedMCPSet, error) {
 	if !slices.Contains(data.TrustedRepositories, commonDir) {
 		return set, nil
 	}
-	set.grants = data.TrustedMCPs[commonDir]
-	for name, grant := range set.grants {
+	// Filter before validating host configuration or enabling native servers.
+	// The same selected grants authorize sandbox RPCs, including direct calls.
+	set.grants = make(map[string]MCPTrust)
+	for name, grant := range data.TrustedMCPs[commonDir] {
+		if allowlist != nil && !slices.Contains(allowlist, name) {
+			continue
+		}
+		set.grants[name] = grant
 		if !aliasName.MatchString(name) || !filepath.IsAbs(grant.CodexHome) || len(grant.ConfigHash) != 64 || (grant.CodexBin != "" && !filepath.IsAbs(grant.CodexBin)) {
 			return set, fmt.Errorf("invalid trusted MCP reference")
 		}
@@ -211,7 +218,7 @@ func (set trustedMCPSet) authorize(home, commonDir, name string) error {
 	if !ok {
 		return fmt.Errorf("MCP is not trusted for this task")
 	}
-	current, err := loadTrustedMCPs(home, commonDir)
+	current, err := loadTrustedMCPs(home, commonDir, set.allowlist)
 	if err != nil {
 		return err
 	}

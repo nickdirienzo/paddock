@@ -76,6 +76,26 @@ setup failures are errors; OpenShell launches never silently fall back to host.
 `paddock tp` explicitly selects host execution and reconnects to its retained
 Team Principal conversation without changing the default launcher or runtime.
 
+## Restrict host MCP connections
+
+An OpenShell launcher can narrow the repository's trusted MCP servers. Supply
+the complete launcher configuration with `paddock launcher configure NAME --file FILE`.
+
+```json
+{"runtime":"openshell","agent":"claude","mcp_allowlist":["observe"]}
+```
+
+Omit `mcp_allowlist` to inherit all repository grants. Use `[]` to disable all
+host MCP connections. Listing a name never grants access. Paddock filters the
+host bridge before startup and checks trust on every call. A child launcher
+must retain or narrow the parent's list. Host execution cannot enforce this
+setting. This controls the Paddock bridge only. Configure sandbox network
+access independently.
+
+Upgrade the CLI and restart the shared poller before configuring a restriction.
+Older binaries ignore the field and can discard it on write. Existing tasks
+retain their launch configuration, including on resume.
+
 ## Codex terminal mode
 
 Choose the view for each launch, for example scrollback when connected remotely

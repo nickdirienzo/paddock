@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -13,13 +14,15 @@ import (
 // LauncherConfig describes execution independently of the caller's identity.
 // Tasks retain the resolved config so later edits affect only new launches.
 type LauncherConfig struct {
-	Runtime   string           `json:"runtime,omitempty"`
-	Agent     string           `json:"agent,omitempty"`
-	Terminal  string           `json:"terminal,omitempty"`
-	Model     string           `json:"model,omitempty"`
-	CodexTUI  string           `json:"codex_tui,omitempty"`
-	ReadOnly  bool             `json:"read_only,omitempty"`
-	OpenShell *OpenShellConfig `json:"openshell,omitempty"`
+	Runtime  string `json:"runtime,omitempty"`
+	Agent    string `json:"agent,omitempty"`
+	Terminal string `json:"terminal,omitempty"`
+	Model    string `json:"model,omitempty"`
+	CodexTUI string `json:"codex_tui,omitempty"`
+	ReadOnly bool   `json:"read_only,omitempty"`
+	// nil inherits repository grants. An explicit [] disables the host MCP bridge.
+	MCPAllowlist []string         `json:"mcp_allowlist,omitzero"`
+	OpenShell    *OpenShellConfig `json:"openshell,omitempty"`
 }
 
 func (c LauncherConfig) validate() error {
@@ -40,6 +43,14 @@ func (c LauncherConfig) validate() error {
 	}
 	if c.Runtime == "host" && (c.ReadOnly || c.OpenShell != nil) {
 		return fmt.Errorf("read-only guards and OpenShell settings require the openshell runtime")
+	}
+	if c.MCPAllowlist != nil && c.Runtime == "host" {
+		return fmt.Errorf("MCP allowlists require the openshell runtime")
+	}
+	for i, name := range c.MCPAllowlist {
+		if !aliasName.MatchString(name) || slices.Contains(c.MCPAllowlist[:i], name) {
+			return fmt.Errorf("invalid or duplicate MCP server name %q", name)
+		}
 	}
 	if c.OpenShell != nil {
 		return c.OpenShell.validate()
@@ -176,4 +187,20 @@ func (t Task) ReadOnly() bool {
 	}
 	// Existing task records predate configurable launchers.
 	return t.Provenance.Profile == "investigation"
+}
+
+// A delegated task cannot regain a server by switching launchers or runtimes.
+func (t Task) checkChildMCPs(child LauncherConfig) error {
+	if t.Launcher == nil || t.Launcher.MCPAllowlist == nil {
+		return nil
+	}
+	if child.Runtime != "openshell" || child.MCPAllowlist == nil {
+		return fmt.Errorf("child task must retain its parent's MCP restriction")
+	}
+	for _, name := range child.MCPAllowlist {
+		if !slices.Contains(t.Launcher.MCPAllowlist, name) {
+			return fmt.Errorf("child task cannot exceed its parent's MCP allowlist")
+		}
+	}
+	return nil
 }

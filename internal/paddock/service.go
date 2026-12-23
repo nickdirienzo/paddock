@@ -172,13 +172,13 @@ func (s Service) Run(ctx context.Context, o RunOptions) (Task, error) {
 	if err = s.resolveLauncher(&o); err != nil {
 		return empty, err
 	}
-	if o.launcher.Model != "" {
+	if o.launcher.Model != "" || o.launcher.MCPAllowlist != nil {
 		status, err := s.Store.GitHubPollerStatus()
 		if err != nil {
 			return empty, err
 		}
 		if status.Running && status.RuntimeVersion < githubPollerVersion {
-			return empty, fmt.Errorf("the running poller cannot preserve the requested model; restart it with paddock github stop then paddock github start")
+			return empty, fmt.Errorf("the running poller cannot preserve the requested model or MCP allowlist; restart it with paddock github stop then paddock github start")
 		}
 	}
 	if _, goal, err := parseGoalPrompt(o.Prompt); err != nil {
@@ -189,6 +189,9 @@ func (s Service) Run(ctx context.Context, o RunOptions) (Task, error) {
 	if o.Parent != "" {
 		parent, err := s.Store.Get(o.Parent)
 		if err != nil {
+			return empty, err
+		}
+		if err := parent.checkChildMCPs(o.launcher); err != nil {
 			return empty, err
 		}
 		if parent.ReadOnly() && !o.launcher.ReadOnly {

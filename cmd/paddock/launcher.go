@@ -20,7 +20,8 @@ const launcherHelp = `Launcher configurations:
 Identities select a named launcher with identity create|configure --launcher NAME.
 Run flags override launcher settings. Without a mapping, the default launcher
 uses the runtime preference (OpenShell when unset), Codex, and automatic terminal
-selection. A config file can also supply an openshell configuration object.
+selection. A config file can also supply an openshell configuration object
+and an mcp_allowlist of repository MCP names (omit to inherit, [] for none).
 `
 
 func runLauncher(args []string, out io.Writer) error {
